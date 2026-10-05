@@ -4,22 +4,16 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,20 +21,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 // ---------------------------------------------------------------------------
-// Stations. Frequencies are cosmetic (generic 90s-radio-style numbers) -
-// the folder name under each year is what actually maps to content.
+// Stations. Frequencies are cosmetic. `folder` is what maps to disk.
 // ---------------------------------------------------------------------------
 data class Station(val freq: String, val name: String, val folder: String)
 
@@ -57,34 +54,53 @@ const val PREFS = "wjol_prefs"
 const val KEY_TREE_URI = "tree_uri"
 const val KEY_YEAR = "year"
 
+data class Song(val uri: Uri, val artist: String, val title: String)
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var player: ExoPlayer
-
-    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-            getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY_TREE_URI, uri.toString()).apply()
-            treeUriState.value = uri
-        }
-    }
-
     private val treeUriState = mutableStateOf<Uri?>(null)
+
+    private val pickFolder =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) {
+                    // Some providers don't grant persistable permission; still usable this session.
+                }
+                getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_TREE_URI, uri.toString()).apply()
+                SongCache.clear()
+                treeUriState.value = uri
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        player = ExoPlayer.Builder(this).build()
+
+        // Keep the screen on while the "radio" is up - it lives on a car dash.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        player = ExoPlayer.Builder(this).build().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
+            setWakeMode(C.WAKE_MODE_LOCAL)
+        }
 
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.getString(KEY_TREE_URI, null)?.let { treeUriState.value = Uri.parse(it) }
         val savedYear = prefs.getString(KEY_YEAR, null) ?: "1995"
 
         setContent {
-            WJOLRadioApp(
+            WjolRadioApp(
                 player = player,
                 treeUri = treeUriState.value,
                 initialYear = savedYear,
@@ -101,99 +117,136 @@ class MainActivity : ComponentActivity() {
 }
 
 // ---------------------------------------------------------------------------
-// Song library: walks the SAF tree for <root>/<year>/<genreFolder>/*.mp3
+// Song library. SAF directory listing is slow, so results are cached per
+// year+genre - otherwise every station press re-walks the tree on the UI thread.
 // ---------------------------------------------------------------------------
-data class Song(val uri: Uri, val artist: String, val title: String)
+object SongCache {
+    private val cache = mutableMapOf<String, List<Song>>()
+
+    fun clear() = cache.clear()
+
+    suspend fun get(context: Context, treeUri: Uri, year: String, genreFolder: String): List<Song> {
+        val key = "$year/$genreFolder"
+        cache[key]?.let { return it }
+        val loaded = withContext(Dispatchers.IO) {
+            loadSongs(context, treeUri, year, genreFolder)
+        }
+        cache[key] = loaded
+        return loaded
+    }
+}
 
 fun loadSongs(context: Context, treeUri: Uri, year: String, genreFolder: String): List<Song> {
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
-    val yearDir = root.listFiles().firstOrNull { it.isDirectory && it.name == year } ?: return emptyList()
-    val genreDir = yearDir.listFiles().firstOrNull { it.isDirectory && it.name == genreFolder } ?: return emptyList()
+    return try {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+        val yearDir = root.listFiles()
+            .firstOrNull { it.isDirectory && it.name == year } ?: return emptyList()
+        val genreDir = yearDir.listFiles()
+            .firstOrNull { it.isDirectory && it.name == genreFolder } ?: return emptyList()
 
-    return genreDir.listFiles()
-        .filter { it.isFile && (it.name?.endsWith(".mp3", ignoreCase = true) == true) }
-        .map { f ->
-            val base = f.name!!.removeSuffix(".mp3").removeSuffix(".MP3")
-            val parts = base.split(" - ", limit = 2)
-            if (parts.size == 2) Song(f.uri, parts[0].trim(), parts[1].trim())
-            else Song(f.uri, "Unknown Artist", base)
-        }
+        genreDir.listFiles()
+            .filter { it.isFile && it.name?.endsWith(".mp3", ignoreCase = true) == true }
+            .mapNotNull { f ->
+                val name = f.name ?: return@mapNotNull null
+                val base = name.dropLast(4) // strip ".mp3"
+                val parts = base.split(" - ", limit = 2)
+                if (parts.size == 2) Song(f.uri, parts[0].trim(), parts[1].trim())
+                else Song(f.uri, "Unknown Artist", base.trim())
+            }
+    } catch (_: Exception) {
+        emptyList()
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Radio engine: owns ExoPlayer, picks random songs, does the mid-song seek-in
-// on station change, and auto-advances to a fresh random song on completion.
+// Radio engine. One permanent listener - no per-tune listener churn.
 // ---------------------------------------------------------------------------
 class RadioEngine(private val player: ExoPlayer) {
 
     var currentSong by mutableStateOf<Song?>(null)
         private set
-    var currentPool: List<Song> = emptyList()
+
+    private var pool: List<Song> = emptyList()
+    private var pendingSeekIn = false
+    private var consecutiveErrors = 0
 
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) {
-                    playRandomFromPool(seekIn = false)
+                when (state) {
+                    Player.STATE_READY -> {
+                        consecutiveErrors = 0
+                        if (pendingSeekIn) {
+                            pendingSeekIn = false
+                            val dur = player.duration
+                            if (dur > 0 && dur != C.TIME_UNSET) {
+                                player.seekTo((dur * Random.nextDouble(0.10, 0.70)).toLong())
+                            }
+                        }
+                    }
+                    Player.STATE_ENDED -> playRandom(seekIn = false)
                 }
             }
+
             override fun onPlayerError(error: PlaybackException) {
-                // Bad file / network hiccup - just skip to another random track.
-                playRandomFromPool(seekIn = false)
+                // Bad/unreadable file - move on, but don't spin forever if they're all bad.
+                consecutiveErrors++
+                if (consecutiveErrors < 5) playRandom(seekIn = false) else player.stop()
             }
         })
     }
 
-    fun tuneToStation(pool: List<Song>) {
-        currentPool = pool
-        playRandomFromPool(seekIn = true)
+    fun tuneToStation(newPool: List<Song>) {
+        pool = newPool
+        consecutiveErrors = 0
+        playRandom(seekIn = true)
     }
 
-    private fun playRandomFromPool(seekIn: Boolean) {
-        if (currentPool.isEmpty()) {
+    private fun playRandom(seekIn: Boolean) {
+        if (pool.isEmpty()) {
             currentSong = null
+            pendingSeekIn = false
             player.stop()
+            player.clearMediaItems()
             return
         }
-        val song = currentPool[Random.nextInt(currentPool.size)]
-        currentSong = song
-        player.setMediaItem(MediaItem.fromUri(song.uri))
+
+        // Avoid playing the same track twice in a row when there's a choice.
+        var next = pool[Random.nextInt(pool.size)]
+        if (pool.size > 1) {
+            var guard = 0
+            while (next.uri == currentSong?.uri && guard < 10) {
+                next = pool[Random.nextInt(pool.size)]
+                guard++
+            }
+        }
+
+        currentSong = next
+        pendingSeekIn = seekIn
+        player.setMediaItem(MediaItem.fromUri(next.uri))
         player.prepare()
         player.playWhenReady = true
-
-        if (seekIn) {
-            // Random seek-in happens once duration is known.
-            player.addListener(object : Player.Listener {
-                override fun onEvents(p: Player, events: Player.Events) {
-                    if (events.contains(Player.EVENT_TIMELINE_CHANGED) && p.duration > 0) {
-                        val dur = p.duration
-                        val pct = Random.nextDouble(0.10, 0.70)
-                        p.seekTo((dur * pct).toLong())
-                        player.removeListener(this)
-                    }
-                }
-            })
-        }
     }
 }
 
 // ---------------------------------------------------------------------------
-// UI - Alpine theme: frequency + station name, scrolling "Artist - Song" marquee.
+// UI - Alpine theme: frequency + station name + scrolling artist/song.
 // ---------------------------------------------------------------------------
 @Composable
-fun WJOLRadioApp(
+fun WjolRadioApp(
     player: ExoPlayer,
     treeUri: Uri?,
     initialYear: String,
     onPickFolder: () -> Unit,
     onYearChanged: (String) -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val engine = remember { RadioEngine(player) }
 
-    var year by remember { mutableStateOf(initialYear) }
-    var stationIndex by remember { mutableStateOf(0) }
-    var showSetup by remember { mutableStateOf(false) }
+    var year by rememberSaveable { mutableStateOf(initialYear) }
+    var stationIndex by rememberSaveable { mutableStateOf(0) }
+    var showSetup by rememberSaveable { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
 
     val bg = Color(0xFF0F172A)
     val panel = Color(0xFF1E293B)
@@ -201,18 +254,18 @@ fun WJOLRadioApp(
     val text = Color(0xFFF1F5F9)
     val muted = Color(0xFF94A3B8)
 
-    fun tune(index: Int) {
-        stationIndex = ((index % STATIONS.size) + STATIONS.size) % STATIONS.size
-        val st = STATIONS[stationIndex]
-        if (treeUri != null) {
-            val pool = loadSongs(context, treeUri, year, st.folder)
-            engine.tuneToStation(pool)
-        }
+    // Single source of truth for tuning. Re-pressing the current station is a
+    // no-op (like a real radio) because the key set doesn't change.
+    LaunchedEffect(treeUri, year, stationIndex) {
+        if (treeUri == null) return@LaunchedEffect
+        loading = true
+        val pool = SongCache.get(context, treeUri, year, STATIONS[stationIndex].folder)
+        loading = false
+        engine.tuneToStation(pool)
     }
 
-    // Re-tune whenever the folder or year becomes available/changes.
-    LaunchedEffect(treeUri, year) {
-        if (treeUri != null) tune(stationIndex)
+    fun step(delta: Int) {
+        stationIndex = (stationIndex + delta).mod(STATIONS.size)
     }
 
     Box(
@@ -223,7 +276,15 @@ fun WJOLRadioApp(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
 
-            // ---------------- Faceplate display ----------------
+            Text(
+                text = "90s WJOL",
+                color = text,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+
+            // ---------------- Faceplate ----------------
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,7 +294,10 @@ fun WJOLRadioApp(
                     .border(2.dp, accent, RoundedCornerShape(10.dp))
                     .padding(16.dp)
             ) {
-                Column(verticalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxSize()) {
+                Column(
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxSize()
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -245,11 +309,7 @@ fun WJOLRadioApp(
                             fontSize = 42.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = "YEAR $year",
-                            color = muted,
-                            fontSize = 14.sp
-                        )
+                        Text(text = year, color = muted, fontSize = 14.sp)
                     }
                     Text(
                         text = STATIONS[stationIndex].name,
@@ -257,77 +317,57 @@ fun WJOLRadioApp(
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    MarqueeText(
-                        text = engine.currentSong?.let { "${it.artist} - ${it.title}" }
-                            ?: if (treeUri == null) "NO FOLDER SELECTED - TAP SETUP"
-                               else "NO SONGS FOUND FOR THIS STATION",
-                        color = accent,
-                        fontSize = 16.sp
+                    MarqueeLine(
+                        text = when {
+                            treeUri == null -> "NO FOLDER SELECTED  -  TAP SETUP"
+                            loading -> "TUNING..."
+                            else -> engine.currentSong
+                                ?.let { "${it.artist} - ${it.title}" }
+                                ?: "NO SONGS FOUND FOR THIS STATION"
+                        },
+                        color = accent
                     )
                 }
             }
 
             Spacer(Modifier.height(20.dp))
 
-            // ---------------- Skip back / forward ----------------
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                FaceplateButton(
-                    label = "\u25C4 PREV",
-                    modifier = Modifier.weight(1f),
-                    panel = panel, text = text
-                ) { tune(stationIndex - 1) }
-                FaceplateButton(
-                    label = "NEXT \u25BA",
-                    modifier = Modifier.weight(1f),
-                    panel = panel, text = text
-                ) { tune(stationIndex + 1) }
+                FaceplateButton("\u25C4 PREV", Modifier.weight(1f), panel, text) { step(-1) }
+                FaceplateButton("NEXT \u25BA", Modifier.weight(1f), panel, text) { step(1) }
             }
 
             Spacer(Modifier.height(16.dp))
 
-            // ---------------- Station presets ----------------
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
+            // ---------------- Presets (plain rows, not lazy - only 6 items) --
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(STATIONS.size) { i ->
-                    val st = STATIONS[i]
-                    val selected = i == stationIndex
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(70.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) accent else panel)
-                            .clickable { tune(i) }
-                            .padding(10.dp),
-                        contentAlignment = Alignment.Center
+                STATIONS.chunked(2).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                st.freq,
-                                color = if (selected) Color.Black else text,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            )
-                            Text(
-                                st.name,
-                                color = if (selected) Color.Black else muted,
-                                fontSize = 12.sp
-                            )
+                        row.forEach { st ->
+                            val i = STATIONS.indexOf(st)
+                            PresetButton(
+                                station = st,
+                                selected = i == stationIndex,
+                                modifier = Modifier.weight(1f),
+                                panel = panel, accent = accent, text = text, muted = muted
+                            ) { stationIndex = i }
                         }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
 
             Spacer(Modifier.height(12.dp))
 
-            // ---------------- SETUP (blends into faceplate, bottom corner) ----------------
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
@@ -361,7 +401,45 @@ fun WJOLRadioApp(
 }
 
 @Composable
-fun FaceplateButton(label: String, modifier: Modifier = Modifier, panel: Color, text: Color, onClick: () -> Unit) {
+fun PresetButton(
+    station: Station,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    panel: Color, accent: Color, text: Color, muted: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(70.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) accent else panel)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                station.freq,
+                color = if (selected) Color.Black else text,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+            Text(
+                station.name,
+                color = if (selected) Color.Black else muted,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
+@Composable
+fun FaceplateButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    panel: Color,
+    text: Color,
+    onClick: () -> Unit
+) {
     Box(
         modifier = modifier
             .height(48.dp)
@@ -374,39 +452,19 @@ fun FaceplateButton(label: String, modifier: Modifier = Modifier, panel: Color, 
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MarqueeText(text: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit) {
-    var containerWidth by remember { mutableStateOf(0f) }
-    var textWidth by remember { mutableStateOf(0f) }
-    val transition = rememberInfiniteTransition(label = "marquee")
-    val offset by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = (text.length * 180).coerceAtLeast(4000), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "marqueeOffset"
-    )
-    Box(
+fun MarqueeLine(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 16.sp,
+        maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .fillMaxWidth()
-            .height(22.dp)
-            .onGloballyPositioned { containerWidth = it.size.width.toFloat() }
-    ) {
-        val needsScroll = textWidth > containerWidth && containerWidth > 0
-        val xOffset = if (needsScroll) -(offset * (textWidth - containerWidth + 60f)) else 0f
-        Text(
-            text = text,
-            color = color,
-            fontSize = fontSize,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .onGloballyPositioned { textWidth = it.size.width.toFloat() }
-                .offset(x = xOffset.dp)
-        )
-    }
+            .basicMarquee(iterations = Int.MAX_VALUE)
+    )
 }
 
 @Composable
@@ -432,29 +490,42 @@ fun SetupDialog(
                 Button(
                     onClick = onPickFolder,
                     colors = ButtonDefaults.buttonColors(containerColor = accent)
-                ) { Text(if (hasFolder) "Change Song Folder" else "Choose Song Folder", color = Color.Black) }
+                ) {
+                    Text(
+                        if (hasFolder) "Change Song Folder" else "Choose Song Folder",
+                        color = Color.Black, fontSize = 14.sp
+                    )
+                }
 
                 Spacer(Modifier.height(16.dp))
                 Text("Year", color = muted, fontSize = 13.sp)
                 Spacer(Modifier.height(6.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.height(90.dp)
-                ) {
-                    items((1990..1999).toList()) { y ->
-                        val yStr = y.toString()
-                        val selected = yStr == currentYear
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (selected) accent else Color(0xFF0F172A))
-                                .clickable { onYearSelected(yStr) }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(yStr, color = if (selected) Color.Black else text, fontSize = 12.sp)
+
+                (1990..1999).toList().chunked(5).forEach { rowYears ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        rowYears.forEach { y ->
+                            val yStr = y.toString()
+                            val selected = yStr == currentYear
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (selected) accent else Color(0xFF0F172A))
+                                    .clickable { onYearSelected(yStr) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    yStr,
+                                    color = if (selected) Color.Black else text,
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
                     }
                 }

@@ -3,18 +3,62 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Antenna mast -->
     <path
-        android:fillColor="#10B981"
-        android:pathData="M30,40 L78,40 A10,10 0 0 1 88,50 L88,74 A10,10 0 0 1 78,84 L30,84 A10,10 0 0 1 20,74 L20,50 A10,10 0 0 1 30,40 Z" />
+        android:fillColor="#38BDF8"
+        android:pathData="M70,20 L73,20 L66,44 L63,44 Z" />
+
+    <!-- Signal arcs -->
     <path
-        android:fillColor="#F1F5F9"
-        android:pathData="M36,48 L72,48 A4,4 0 0 1 76,52 L76,60 A4,4 0 0 1 72,64 L36,64 A4,4 0 0 1 32,60 L32,52 A4,4 0 0 1 36,48 Z" />
+        android:strokeColor="#F472B6"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M76,22 a14,14 0 0 1 10,12" />
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M40,52 L68,52 L68,60 L40,60 Z" />
-    <circle android:cx="40" android:cy="74" android:r="6" android:fillColor="#F1F5F9"/>
-    <circle android:cx="68" android:cy="74" android:r="6" android:fillColor="#F1F5F9"/>
+        android:strokeColor="#FACC15"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M80,14 a24,24 0 0 1 16,20" />
+
+    <!-- Radio body -->
     <path
-        android:fillColor="#F1F5F9"
-        android:pathData="M60,28 L66,16 L64,16 L56,30 Z" />
+        android:fillColor="#22D3EE"
+        android:pathData="M26,42 L82,42 A10,10 0 0 1 92,52 L92,80 A10,10 0 0 1 82,90 L26,90 A10,10 0 0 1 16,80 L16,52 A10,10 0 0 1 26,42 Z" />
+
+    <!-- Display window -->
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M26,50 L68,50 A4,4 0 0 1 72,54 L72,64 A4,4 0 0 1 68,68 L26,68 A4,4 0 0 1 22,64 L22,54 A4,4 0 0 1 26,50 Z" />
+
+    <!-- Display bars -->
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M28,56 L44,56 L44,62 L28,62 Z" />
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M48,56 L60,56 L60,62 L48,62 Z" />
+
+    <!-- Tuning knob (left) -->
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M28,78 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 Z" />
+    <path
+        android:fillColor="#FACC15"
+        android:pathData="M28,78 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
+
+    <!-- Volume knob (right) -->
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M52,78 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 Z" />
+    <path
+        android:fillColor="#F472B6"
+        android:pathData="M52,78 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
+
+    <!-- Speaker grille -->
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M72,72 L86,72 L86,76 L72,76 Z M72,80 L86,80 L86,84 L72,84 Z" />
 </vector>
