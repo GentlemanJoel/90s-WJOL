@@ -68,13 +68,45 @@ you'll land further into whatever Country "would have" played in the
 meantime - not a fresh random reroll. First time you ever tune a station
 (or switch years) it's a fresh random join, same as before.
 
+## Landscape Only (new)
+
+The app is now locked to landscape - no portrait layout exists anymore.
+Rotate your phone sideways before opening it.
+
+## Faceplates (new)
+
+Four themes, selectable in **SETUP**:
+- **Alpine** - freq + station name + scrolling artist/song marquee
+- **Kenwood** - frequency number only, nothing else
+- **Panasonic** - freq + station name + live clock
+- **Econobox** - bare minimum, plain number, no accent styling
+
+## Commercials (new)
+
+Drop a folder named **Commercials** at the top level of your song folder
+(next to the year folders, not inside one):
+```
+<your song folder>/
+  Commercials/
+    Some Ad - 30 Second Spot.mp3
+    Another Ad.mp3
+  1990/
+  1991/
+  ...
+```
+Same naming rules as songs (`Artist - Title.mp3`), but a plain filename with
+no " - " works fine too - it'll just show as "Commercial - <filename>".
+
+Controlled in **SETUP** under Commercials: frequency (0-50% chance after
+each song), max consecutive (1-3), and a separate volume from songs.
+
 ## Audio Effects
 
-Two toggles in **SETUP**:
-- **Static Interference** - random white-noise bursts, random length (0.3-2.5s), random interval (20-90s). Runs on its own clock, keeps firing even across station changes.
-- **Lo-Fi Radio Tone** - bandpass filter + bit-crush to mimic an old car speaker/AM reception.
+Both in **SETUP**, each with its own tunable sliders:
+- **Static Interference** - noise is now layered ON TOP of the song (not a crossfade swap), so you still hear the music underneath. Sliders for volume, frequency, and min/max burst duration.
+- **Lo-Fi Radio Tone** - bandpass filter + bit-crush. Intensity slider controls how strong the effect is, from barely-there to full crunch.
 
-Both default **on**. Toggling takes effect almost instantly (next audio buffer).
+Both default **on**. All changes take effect almost instantly (next audio buffer).
 
 This is the most technically fragile part of the app so far - real-time audio DSP wired into ExoPlayer's internals. If the build fails on this, paste the error and we'll adjust the specific API call.
 

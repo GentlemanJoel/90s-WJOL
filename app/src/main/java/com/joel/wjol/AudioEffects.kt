@@ -12,42 +12,80 @@ import java.nio.ByteBuffer
 import kotlin.random.Random
 
 // ---------------------------------------------------------------------------
-// Global toggles. @Volatile because the audio pipeline runs on its own
-// thread - Compose flips these from the UI thread, DSP reads them per buffer.
+// Global effect settings. @Volatile because the audio pipeline runs on its
+// own thread - Compose flips these from the UI thread, DSP reads them per
+// buffer, so changes land within a few ms without needing a restart.
 // ---------------------------------------------------------------------------
 object RadioEffects {
     @Volatile var staticEnabled: Boolean = true
     @Volatile var loFiEnabled: Boolean = true
 
+    // 0f..1f dry/wet blend for the lo-fi filter.
+    @Volatile var loFiIntensity: Float = 0.7f
+
+    // 0f..1f - how loud the noise burst is mixed in (additive overlay, so
+    // the song stays audible underneath even at high settings).
+    @Volatile var staticVolume: Float = 0.5f
+
+    // 0f..1f - how often bursts fire. 0 = rare (~every 3 min), 1 = frequent (~every 8s).
+    @Volatile var staticFrequency: Float = 0.4f
+
+    @Volatile var staticMinDurationSec: Float = 0.3f
+    @Volatile var staticMaxDurationSec: Float = 2.5f
+
+    // Commercials: 0f..0.5f chance to interject after a song ends, up to
+    // maxConsecutive in a row, played back at commercialVolume (independent
+    // of song volume, which is always 1.0).
+    @Volatile var commercialFrequency: Float = 0.15f
+    @Volatile var commercialMaxConsecutive: Int = 1
+    @Volatile var commercialVolume: Float = 1.0f
+
     private const val PREFS = "wjol_prefs"
     private const val KEY_STATIC = "fx_static"
     private const val KEY_LOFI = "fx_lofi"
+    private const val KEY_LOFI_INTENSITY = "fx_lofi_intensity"
+    private const val KEY_STATIC_VOLUME = "fx_static_volume"
+    private const val KEY_STATIC_FREQ = "fx_static_freq"
+    private const val KEY_STATIC_MIN_DUR = "fx_static_min_dur"
+    private const val KEY_STATIC_MAX_DUR = "fx_static_max_dur"
+    private const val KEY_COMM_FREQ = "fx_comm_freq"
+    private const val KEY_COMM_MAX_CONSEC = "fx_comm_max_consec"
+    private const val KEY_COMM_VOLUME = "fx_comm_volume"
 
     fun loadFromPrefs(context: Context) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         staticEnabled = p.getBoolean(KEY_STATIC, true)
         loFiEnabled = p.getBoolean(KEY_LOFI, true)
+        loFiIntensity = p.getFloat(KEY_LOFI_INTENSITY, 0.7f)
+        staticVolume = p.getFloat(KEY_STATIC_VOLUME, 0.5f)
+        staticFrequency = p.getFloat(KEY_STATIC_FREQ, 0.4f)
+        staticMinDurationSec = p.getFloat(KEY_STATIC_MIN_DUR, 0.3f)
+        staticMaxDurationSec = p.getFloat(KEY_STATIC_MAX_DUR, 2.5f)
+        commercialFrequency = p.getFloat(KEY_COMM_FREQ, 0.15f)
+        commercialMaxConsecutive = p.getInt(KEY_COMM_MAX_CONSEC, 1)
+        commercialVolume = p.getFloat(KEY_COMM_VOLUME, 1.0f)
     }
 
-    fun setStatic(context: Context, enabled: Boolean) {
-        staticEnabled = enabled
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_STATIC, enabled).apply()
-    }
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun setLoFi(context: Context, enabled: Boolean) {
-        loFiEnabled = enabled
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_LOFI, enabled).apply()
-    }
+    fun setStatic(context: Context, v: Boolean) { staticEnabled = v; prefs(context).edit().putBoolean(KEY_STATIC, v).apply() }
+    fun setLoFi(context: Context, v: Boolean) { loFiEnabled = v; prefs(context).edit().putBoolean(KEY_LOFI, v).apply() }
+    fun setLoFiIntensity(context: Context, v: Float) { loFiIntensity = v; prefs(context).edit().putFloat(KEY_LOFI_INTENSITY, v).apply() }
+    fun setStaticVolume(context: Context, v: Float) { staticVolume = v; prefs(context).edit().putFloat(KEY_STATIC_VOLUME, v).apply() }
+    fun setStaticFrequency(context: Context, v: Float) { staticFrequency = v; prefs(context).edit().putFloat(KEY_STATIC_FREQ, v).apply() }
+    fun setStaticMinDuration(context: Context, v: Float) { staticMinDurationSec = v; prefs(context).edit().putFloat(KEY_STATIC_MIN_DUR, v).apply() }
+    fun setStaticMaxDuration(context: Context, v: Float) { staticMaxDurationSec = v; prefs(context).edit().putFloat(KEY_STATIC_MAX_DUR, v).apply() }
+    fun setCommercialFrequency(context: Context, v: Float) { commercialFrequency = v; prefs(context).edit().putFloat(KEY_COMM_FREQ, v).apply() }
+    fun setCommercialMaxConsecutive(context: Context, v: Int) { commercialMaxConsecutive = v; prefs(context).edit().putInt(KEY_COMM_MAX_CONSEC, v).apply() }
+    fun setCommercialVolume(context: Context, v: Float) { commercialVolume = v; prefs(context).edit().putFloat(KEY_COMM_VOLUME, v).apply() }
 }
 
 // ---------------------------------------------------------------------------
-// Static interference: random white-noise bursts mixed over the signal.
-// The scheduler runs on its own sample-clock and is never reset by onFlush,
-// so it keeps firing across station changes - "even if the channel is
-// skipped" per spec. Bypasses to a raw copy when disabled, so toggling is
-// effectively instant (next audio buffer, a few ms).
+// Static interference: random noise bursts ADDED ON TOP of the signal (not
+// a crossfade replace) so the song stays audible underneath, loudness set
+// by staticVolume. Scheduler runs on its own sample-clock, never reset by
+// onFlush, so it keeps firing across station changes. Bypasses to a raw
+// copy when disabled - toggling is effectively instant.
 // ---------------------------------------------------------------------------
 class StaticAudioProcessor : BaseAudioProcessor() {
 
@@ -66,13 +104,20 @@ class StaticAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun scheduleNextBurst() {
-        val seconds = 20.0 + random.nextDouble() * 70.0 // 20-90s
+        val freq = RadioEffects.staticFrequency.coerceIn(0f, 1f)
+        val minIntervalSec = 8.0
+        val maxIntervalSec = 180.0
+        val baseInterval = maxIntervalSec - freq * (maxIntervalSec - minIntervalSec)
+        val jitter = 0.7 + random.nextDouble() * 0.6 // +/-30% jitter so it's not metronomic
+        val seconds = (baseInterval * jitter).coerceAtLeast(2.0)
         samplesUntilNextBurst = (seconds * sampleRateHz).toLong()
     }
 
     private fun nextBurstLength(): Long {
-        val seconds = 0.3 + random.nextDouble() * 2.2 // 0.3-2.5s
-        return (seconds * sampleRateHz).toLong()
+        val minSec = RadioEffects.staticMinDurationSec.coerceAtLeast(0.05f)
+        val maxSec = RadioEffects.staticMaxDurationSec.coerceAtLeast(minSec)
+        val seconds = minSec + random.nextDouble() * (maxSec - minSec)
+        return (seconds * sampleRateHz).toLong().coerceAtLeast(1)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -86,17 +131,16 @@ class StaticAudioProcessor : BaseAudioProcessor() {
             return
         }
 
-        // Process per 16-bit sample regardless of channel count - burst state
-        // just needs to tick down once per PCM frame's worth of samples.
+        val volume = RadioEffects.staticVolume.coerceIn(0f, 1f)
+
         while (inputBuffer.remaining() >= 2) {
             if (samplesRemainingInBurst <= 0 && samplesUntilNextBurst <= 0) {
                 samplesRemainingInBurst = nextBurstLength()
             }
             val sample = inputBuffer.short
-            val out: Short = if (samplesRemainingInBurst > 0) {
-                val noise = (random.nextInt(65536) - 32768)
-                val mixed = (sample * 0.30 + noise * 0.70).toInt()
-                mixed.coerceIn(-32768, 32767).toShort()
+            val out: Short = if (samplesRemainingInBurst > 0 && volume > 0f) {
+                val noise = ((random.nextInt(65536) - 32768) * volume).toInt()
+                (sample + noise).coerceIn(-32768, 32767).toShort()
             } else {
                 sample
             }
@@ -109,13 +153,12 @@ class StaticAudioProcessor : BaseAudioProcessor() {
                 samplesUntilNextBurst--
             }
         }
-        // Odd trailing byte (shouldn't normally happen with 16-bit PCM, but be safe).
         while (inputBuffer.hasRemaining()) outputBuffer.put(inputBuffer.get())
         outputBuffer.flip()
     }
 
     override fun onFlush() {
-        // Deliberately NOT resetting the scheduler here - flush fires on every
+        // Deliberately NOT resetting the scheduler - flush fires on every
         // station change, and static should keep running on its own clock.
     }
 
@@ -128,8 +171,9 @@ class StaticAudioProcessor : BaseAudioProcessor() {
 }
 
 // ---------------------------------------------------------------------------
-// Lo-fi radio tone: bandpass (300Hz-3.4kHz, old-speaker/AM range) + bit
-// crush + light drive. Bypasses to a raw copy when disabled.
+// Lo-fi radio tone: bandpass (300Hz-3.4kHz) + bit crush + light drive,
+// dry/wet blended by loFiIntensity so the effect strength is adjustable
+// rather than all-or-nothing.
 // ---------------------------------------------------------------------------
 class LoFiAudioProcessor : BaseAudioProcessor() {
 
@@ -150,9 +194,9 @@ class LoFiAudioProcessor : BaseAudioProcessor() {
         lpPrevOut = DoubleArray(channelCount)
 
         val dt = 1.0 / inputAudioFormat.sampleRate
-        val rcHigh = 1.0 / (2 * Math.PI * 300.0)   // high-pass cutoff
+        val rcHigh = 1.0 / (2 * Math.PI * 300.0)
         hpCoeff = rcHigh / (rcHigh + dt)
-        val rcLow = 1.0 / (2 * Math.PI * 3400.0)   // low-pass cutoff
+        val rcLow = 1.0 / (2 * Math.PI * 3400.0)
         lpCoeff = dt / (rcLow + dt)
 
         return inputAudioFormat
@@ -169,6 +213,7 @@ class LoFiAudioProcessor : BaseAudioProcessor() {
             return
         }
 
+        val wet = RadioEffects.loFiIntensity.coerceIn(0f, 1f).toDouble()
         var channel = 0
         while (inputBuffer.remaining() >= 2) {
             val sample = inputBuffer.short.toDouble()
@@ -180,10 +225,12 @@ class LoFiAudioProcessor : BaseAudioProcessor() {
             val lpOut = lpPrevOut[channel] + lpCoeff * (hpOut - lpPrevOut[channel])
             lpPrevOut[channel] = lpOut
 
-            val crushed = Math.round(lpOut / 384.0) * 384.0  // bit-crush step
+            val crushed = Math.round(lpOut / 384.0) * 384.0
             val driven = (crushed * 1.15).coerceIn(-32768.0, 32767.0)
 
-            outputBuffer.putShort(driven.toInt().toShort())
+            val blended = (sample * (1.0 - wet) + driven * wet).coerceIn(-32768.0, 32767.0)
+
+            outputBuffer.putShort(blended.toInt().toShort())
             channel = (channel + 1) % channelCount
         }
         while (inputBuffer.hasRemaining()) outputBuffer.put(inputBuffer.get())

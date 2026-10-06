@@ -14,7 +14,9 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,7 +36,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlin.random.Random
 
 // ---------------------------------------------------------------------------
@@ -51,9 +56,18 @@ val STATIONS = listOf(
     Station("107.3", "Hip-Hop", "Hip-Hop"),
 )
 
+enum class Theme(val label: String, val settingsLabel: String) {
+    ALPINE("Alpine", "SETUP"),
+    KENWOOD("Kenwood", "FUNC"),
+    PANASONIC("Panasonic", "MENU"),
+    ECONOBOX("Econobox", "\u2022")
+}
+
 const val PREFS = "wjol_prefs"
 const val KEY_TREE_URI = "tree_uri"
 const val KEY_YEAR = "year"
+const val KEY_THEME = "theme"
+const val COMMERCIALS_FOLDER = "Commercials"
 
 data class Song(val uri: Uri, val artist: String, val title: String)
 
@@ -75,6 +89,7 @@ class MainActivity : ComponentActivity() {
                 getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit().putString(KEY_TREE_URI, uri.toString()).apply()
                 SongCache.clear()
+                CommercialCache.clear()
                 treeUriState.value = uri
             }
         }
@@ -101,14 +116,17 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.getString(KEY_TREE_URI, null)?.let { treeUriState.value = Uri.parse(it) }
         val savedYear = prefs.getString(KEY_YEAR, null) ?: "1995"
+        val savedTheme = prefs.getString(KEY_THEME, null) ?: Theme.ALPINE.name
 
         setContent {
             WjolRadioApp(
                 player = player,
                 treeUri = treeUriState.value,
                 initialYear = savedYear,
+                initialTheme = savedTheme,
                 onPickFolder = { pickFolder.launch(null) },
-                onYearChanged = { y -> prefs.edit().putString(KEY_YEAR, y).apply() }
+                onYearChanged = { y -> prefs.edit().putString(KEY_YEAR, y).apply() },
+                onThemeChanged = { t -> prefs.edit().putString(KEY_THEME, t).apply() }
             )
         }
     }
@@ -146,36 +164,73 @@ fun loadSongs(context: Context, treeUri: Uri, year: String, genreFolder: String)
             .firstOrNull { it.isDirectory && it.name == year } ?: return emptyList()
         val genreDir = yearDir.listFiles()
             .firstOrNull { it.isDirectory && it.name == genreFolder } ?: return emptyList()
-
-        genreDir.listFiles()
-            .filter { it.isFile && it.name?.endsWith(".mp3", ignoreCase = true) == true }
-            .mapNotNull { f ->
-                val name = f.name ?: return@mapNotNull null
-                val base = name.dropLast(4) // strip ".mp3"
-                val parts = base.split(" - ", limit = 2)
-                if (parts.size == 2) Song(f.uri, parts[0].trim(), parts[1].trim())
-                else Song(f.uri, "Unknown Artist", base.trim())
-            }
+        parseSongDir(genreDir, defaultArtist = "Unknown Artist")
     } catch (_: Exception) {
         emptyList()
     }
 }
 
 // ---------------------------------------------------------------------------
+// Commercials: one flat folder at the root (not per-year/genre) - e.g.
+// <chosen folder>/Commercials/*.mp3. Cached once per folder selection.
+// ---------------------------------------------------------------------------
+object CommercialCache {
+    private var cached: List<Song>? = null
+    private var cachedForUri: Uri? = null
+
+    fun clear() {
+        cached = null
+        cachedForUri = null
+    }
+
+    suspend fun get(context: Context, treeUri: Uri): List<Song> {
+        if (cachedForUri == treeUri && cached != null) return cached!!
+        val loaded = withContext(Dispatchers.IO) { loadCommercials(context, treeUri) }
+        cached = loaded
+        cachedForUri = treeUri
+        return loaded
+    }
+}
+
+fun loadCommercials(context: Context, treeUri: Uri): List<Song> {
+    return try {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+        val adsDir = root.listFiles()
+            .firstOrNull { it.isDirectory && it.name == COMMERCIALS_FOLDER } ?: return emptyList()
+        parseSongDir(adsDir, defaultArtist = "Commercial")
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun parseSongDir(dir: DocumentFile, defaultArtist: String): List<Song> {
+    return dir.listFiles()
+        .filter { it.isFile && it.name?.endsWith(".mp3", ignoreCase = true) == true }
+        .mapNotNull { f ->
+            val name = f.name ?: return@mapNotNull null
+            val base = name.dropLast(4) // strip ".mp3"
+            val parts = base.split(" - ", limit = 2)
+            if (parts.size == 2) Song(f.uri, parts[0].trim(), parts[1].trim())
+            else Song(f.uri, defaultArtist, base.trim())
+        }
+}
+
+// ---------------------------------------------------------------------------
 // Radio engine - each station keeps its own virtual timeline (song + elapsed
 // position) running on the real clock, even while you're tuned to a
-// different one. Switching back resumes logically instead of rerolling,
-// same as walking back to a real radio that never stopped broadcasting.
+// different one. Switching back resumes logically instead of rerolling.
 //
-// Durations are only known for certain once a song has actually been played
-// (ExoPlayer reports it on STATE_READY) - cached per song URI from then on.
-// A song that's never been played yet uses an assumed 2.5-4 minute length
-// for simulation purposes; once it's actually loaded, playback self-corrects
-// to the real duration.
+// Commercials interject between songs (not mid-song): after a song ends,
+// the engine rolls against commercialFrequency, up to commercialMaxConsecutive
+// in a row, played at commercialVolume. They don't touch station continuity -
+// the station's virtual timeline keeps advancing in the background exactly
+// as if you'd stepped away to another station.
 // ---------------------------------------------------------------------------
 class RadioEngine(private val player: ExoPlayer) {
 
     var currentSong by mutableStateOf<Song?>(null)
+        private set
+    var isCommercial by mutableStateOf(false)
         private set
 
     private data class StationState(
@@ -194,6 +249,8 @@ class RadioEngine(private val player: ExoPlayer) {
     private val durationCache = HashMap<Uri, Long>()
     private var activeStationIndex = -1
     private var activePool: List<Song> = emptyList()
+    private var commercialPool: List<Song> = emptyList()
+    private var consecutiveCommercials = 0
     private var lastYear: String? = null
     private var pendingSeek: PendingSeek? = null
     private var consecutiveErrors = 0
@@ -211,34 +268,48 @@ class RadioEngine(private val player: ExoPlayer) {
                         consecutiveErrors = 0
                         val dur = player.duration
                         if (dur > 0 && dur != C.TIME_UNSET) {
-                            currentSong?.let { durationCache[it.uri] = dur }
-                            states[activeStationIndex]?.durationMs = dur
-
+                            if (!isCommercial) currentSong?.let { durationCache[it.uri] = dur }
+                            if (activeStationIndex >= 0 && !isCommercial) {
+                                states[activeStationIndex]?.durationMs = dur
+                            }
                             pendingSeek?.let { ps ->
                                 val target = when (ps) {
                                     is PendingSeek.Percent -> (dur * ps.pct).toLong()
                                     is PendingSeek.Absolute -> ps.ms.coerceIn(0, (dur - 250).coerceAtLeast(0))
                                 }
                                 player.seekTo(target)
-                                states[activeStationIndex]?.anchorPositionMs = target
+                                if (!isCommercial) states[activeStationIndex]?.anchorPositionMs = target
                                 pendingSeek = null
                             }
                         }
                     }
-                    Player.STATE_ENDED -> advance()
+                    Player.STATE_ENDED -> handleTrackEnded()
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                // Bad/unreadable file - move on, but don't spin forever if they're all bad.
                 consecutiveErrors++
+                if (isCommercial) {
+                    isCommercial = false
+                    player.volume = 1f
+                }
                 if (consecutiveErrors < 5) advance() else player.stop()
             }
         })
     }
 
+    fun setCommercialPool(pool: List<Song>) {
+        commercialPool = pool
+    }
+
     /** Called whenever the UI wants station [stationIndex] (for [year]) to be live. */
     fun tuneToStation(stationIndex: Int, pool: List<Song>, year: String) {
+        if (isCommercial) {
+            isCommercial = false
+            player.volume = 1f
+            consecutiveCommercials = 0
+        }
+
         if (year != lastYear) {
             // A different year is effectively a different set of broadcasts -
             // continuity only makes sense within the same year's song pool.
@@ -277,8 +348,6 @@ class RadioEngine(private val player: ExoPlayer) {
 
         val existing = states[stationIndex]
         if (existing == null || pool.none { it.uri == existing.song.uri }) {
-            // Never tuned before this session (or the saved song vanished
-            // from the pool) - fresh join, like walking up to a real radio.
             startSong(pickRandom(pool, exclude = null), PendingSeek.Percent(Random.nextDouble(0.10, 0.70)))
             return
         }
@@ -299,6 +368,37 @@ class RadioEngine(private val player: ExoPlayer) {
 
         states[stationIndex] = StationState(song, now, elapsed.coerceAtLeast(0), duration)
         startSong(song, PendingSeek.Absolute(elapsed.coerceAtLeast(0)))
+    }
+
+    private fun handleTrackEnded() {
+        if (isCommercial) {
+            isCommercial = false
+            player.volume = 1f
+        }
+        maybeInterjectOrAdvance()
+    }
+
+    private fun maybeInterjectOrAdvance() {
+        val shouldInterject = commercialPool.isNotEmpty() &&
+            RadioEffects.commercialFrequency > 0f &&
+            consecutiveCommercials < RadioEffects.commercialMaxConsecutive &&
+            Random.nextFloat() < RadioEffects.commercialFrequency
+
+        if (shouldInterject) {
+            consecutiveCommercials++
+            isCommercial = true
+            player.volume = RadioEffects.commercialVolume.coerceIn(0f, 1f)
+            val ad = commercialPool[Random.nextInt(commercialPool.size)]
+            currentSong = ad
+            pendingSeek = null
+            player.setMediaItem(MediaItem.fromUri(ad.uri))
+            player.prepare()
+            player.playWhenReady = true
+            return
+        }
+
+        consecutiveCommercials = 0
+        advance()
     }
 
     private fun advance() {
@@ -336,26 +436,34 @@ class RadioEngine(private val player: ExoPlayer) {
         Random.nextLong(MIN_ASSUMED_DURATION_MS, MAX_ASSUMED_DURATION_MS)
 }
 
+private fun currentTimeString(): String =
+    LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+
 // ---------------------------------------------------------------------------
-// UI - Alpine theme: frequency + station name + scrolling artist/song.
+// UI - landscape-only. Left column: faceplate + transport + setup. Right
+// column: station grid. Faceplate content varies per theme.
 // ---------------------------------------------------------------------------
 @Composable
 fun WjolRadioApp(
     player: ExoPlayer,
     treeUri: Uri?,
     initialYear: String,
+    initialTheme: String,
     onPickFolder: () -> Unit,
-    onYearChanged: (String) -> Unit
+    onYearChanged: (String) -> Unit,
+    onThemeChanged: (String) -> Unit
 ) {
     val context = LocalContext.current
     val engine = remember { RadioEngine(player) }
 
     var year by rememberSaveable { mutableStateOf(initialYear) }
+    var theme by rememberSaveable {
+        mutableStateOf(runCatching { Theme.valueOf(initialTheme) }.getOrDefault(Theme.ALPINE))
+    }
     var stationIndex by rememberSaveable { mutableStateOf(0) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
-    var staticFx by remember { mutableStateOf(RadioEffects.staticEnabled) }
-    var loFiFx by remember { mutableStateOf(RadioEffects.loFiEnabled) }
+    var clockText by remember { mutableStateOf(currentTimeString()) }
 
     val bg = Color(0xFF0F172A)
     val panel = Color(0xFF1E293B)
@@ -363,8 +471,13 @@ fun WjolRadioApp(
     val text = Color(0xFFF1F5F9)
     val muted = Color(0xFF94A3B8)
 
-    // Single source of truth for tuning. Re-pressing the current station is a
-    // no-op (like a real radio) because the key set doesn't change.
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockText = currentTimeString()
+            delay(1000)
+        }
+    }
+
     LaunchedEffect(treeUri, year, stationIndex) {
         if (treeUri == null) return@LaunchedEffect
         loading = true
@@ -373,116 +486,67 @@ fun WjolRadioApp(
         engine.tuneToStation(stationIndex, pool, year)
     }
 
+    LaunchedEffect(treeUri) {
+        if (treeUri != null) {
+            engine.setCommercialPool(CommercialCache.get(context, treeUri))
+        }
+    }
+
     fun step(delta: Int) {
         stationIndex = (stationIndex + delta).mod(STATIONS.size)
     }
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxSize()
             .background(bg)
-            .padding(16.dp)
+            .padding(12.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-
+        // ---------------- Left: faceplate + transport + setup ----------------
+        Column(
+            modifier = Modifier
+                .weight(0.42f)
+                .fillMaxHeight()
+        ) {
             Text(
                 text = "90s WJOL",
                 color = text,
-                fontSize = 28.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 12.dp)
+                modifier = Modifier.padding(bottom = 8.dp)
             )
 
-            // ---------------- Faceplate ----------------
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black)
-                    .border(2.dp, accent, RoundedCornerShape(10.dp))
-                    .padding(16.dp)
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = STATIONS[stationIndex].freq,
-                            color = accent,
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(text = year, color = muted, fontSize = 14.sp)
-                    }
-                    Text(
-                        text = STATIONS[stationIndex].name,
-                        color = text,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    MarqueeLine(
-                        text = when {
-                            treeUri == null -> "NO FOLDER SELECTED  -  TAP SETUP"
-                            loading -> "TUNING..."
-                            else -> engine.currentSong
-                                ?.let { "${it.artist} - ${it.title}" }
-                                ?: "NO SONGS FOUND FOR THIS STATION"
-                        },
-                        color = accent
-                    )
-                }
-            }
+            Faceplate(
+                theme = theme,
+                station = STATIONS[stationIndex],
+                year = year,
+                clockText = clockText,
+                currentSong = engine.currentSong,
+                isCommercial = engine.isCommercial,
+                hasFolder = treeUri != null,
+                loading = loading,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                bg = bg, panel = panel, accent = accent, text = text, muted = muted
+            )
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 FaceplateButton("\u25C4 PREV", Modifier.weight(1f), panel, text) { step(-1) }
                 FaceplateButton("NEXT \u25BA", Modifier.weight(1f), panel, text) { step(1) }
             }
 
-            Spacer(Modifier.height(16.dp))
-
-            // ---------------- Presets (plain rows, not lazy - only 6 items) --
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                STATIONS.chunked(2).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        row.forEach { st ->
-                            val i = STATIONS.indexOf(st)
-                            PresetButton(
-                                station = st,
-                                selected = i == stationIndex,
-                                modifier = Modifier.weight(1f),
-                                panel = panel, accent = accent, text = text, muted = muted
-                            ) { stationIndex = i }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
                 Text(
-                    text = "SETUP",
+                    text = theme.settingsLabel,
                     color = muted,
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -492,6 +556,33 @@ fun WjolRadioApp(
                 )
             }
         }
+
+        Spacer(Modifier.width(12.dp))
+
+        // ---------------- Right: station grid (3 columns x 2 rows) ----------------
+        Column(
+            modifier = Modifier
+                .weight(0.58f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            STATIONS.chunked(3).forEach { row ->
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    row.forEach { st ->
+                        val i = STATIONS.indexOf(st)
+                        PresetButton(
+                            station = st,
+                            selected = i == stationIndex,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            panel = panel, accent = accent, text = text, muted = muted
+                        ) { stationIndex = i }
+                    }
+                }
+            }
+        }
     }
 
     if (showSetup) {
@@ -499,24 +590,118 @@ fun WjolRadioApp(
             currentYear = year,
             hasFolder = treeUri != null,
             onPickFolder = onPickFolder,
-            onYearSelected = { y ->
-                year = y
-                onYearChanged(y)
-            },
-            staticFx = staticFx,
-            onStaticFxChanged = { v ->
-                staticFx = v
-                RadioEffects.setStatic(context, v)
-            },
-            loFiFx = loFiFx,
-            onLoFiFxChanged = { v ->
-                loFiFx = v
-                RadioEffects.setLoFi(context, v)
-            },
+            onYearSelected = { y -> year = y; onYearChanged(y) },
+            theme = theme,
+            onThemeSelected = { t -> theme = t; onThemeChanged(t.name) },
             onDismiss = { showSetup = false },
             bg = panel, text = text, accent = accent, muted = muted
         )
     }
+}
+
+// ---------------------------------------------------------------------------
+// Faceplate - visual content differs per theme; layout box is shared.
+// ---------------------------------------------------------------------------
+@Composable
+fun Faceplate(
+    theme: Theme,
+    station: Station,
+    year: String,
+    clockText: String,
+    currentSong: Song?,
+    isCommercial: Boolean,
+    hasFolder: Boolean,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    bg: Color, panel: Color, accent: Color, text: Color, muted: Color
+) {
+    val borderColor = if (theme == Theme.ECONOBOX) muted else accent
+    val freqColor = if (theme == Theme.ECONOBOX) text else accent
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black)
+            .border(2.dp, borderColor, RoundedCornerShape(10.dp))
+            .padding(16.dp)
+    ) {
+        when (theme) {
+            Theme.KENWOOD -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = station.freq,
+                        color = freqColor,
+                        fontSize = 54.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Theme.ECONOBOX -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = station.freq,
+                        color = freqColor,
+                        fontSize = 46.sp,
+                        fontWeight = FontWeight.Normal
+                    )
+                }
+            }
+            Theme.PANASONIC -> {
+                Column(
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(station.freq, color = freqColor, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                        Text(clockText, color = muted, fontSize = 16.sp)
+                    }
+                    Text(
+                        text = station.name,
+                        color = text,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(text = "YEAR $year", color = muted, fontSize = 12.sp)
+                }
+            }
+            Theme.ALPINE -> {
+                Column(
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(station.freq, color = freqColor, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                        Text(year, color = muted, fontSize = 14.sp)
+                    }
+                    Text(
+                        text = station.name,
+                        color = text,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    MarqueeLine(
+                        text = statusLine(hasFolder, loading, currentSong, isCommercial),
+                        color = accent
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun statusLine(hasFolder: Boolean, loading: Boolean, song: Song?, isCommercial: Boolean): String = when {
+    !hasFolder -> "NO FOLDER SELECTED  -  TAP SETUP"
+    loading -> "TUNING..."
+    isCommercial -> "ADVERTISEMENT"
+    else -> song?.let { "${it.artist} - ${it.title}" } ?: "NO SONGS FOUND FOR THIS STATION"
 }
 
 @Composable
@@ -529,7 +714,6 @@ fun PresetButton(
 ) {
     Box(
         modifier = modifier
-            .height(70.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) accent else panel)
             .clickable(onClick = onClick),
@@ -561,7 +745,7 @@ fun FaceplateButton(
 ) {
     Box(
         modifier = modifier
-            .height(48.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(panel)
             .clickable(onClick = onClick),
@@ -586,25 +770,46 @@ fun MarqueeLine(text: String, color: Color) {
     )
 }
 
+// ---------------------------------------------------------------------------
+// Setup dialog - folder, year, theme, and all tunable effect parameters.
+// Scrollable since landscape screens are short on vertical room.
+// ---------------------------------------------------------------------------
 @Composable
 fun SetupDialog(
     currentYear: String,
     hasFolder: Boolean,
     onPickFolder: () -> Unit,
     onYearSelected: (String) -> Unit,
-    staticFx: Boolean,
-    onStaticFxChanged: (Boolean) -> Unit,
-    loFiFx: Boolean,
-    onLoFiFxChanged: (Boolean) -> Unit,
+    theme: Theme,
+    onThemeSelected: (Theme) -> Unit,
     onDismiss: () -> Unit,
     bg: Color, text: Color, accent: Color, muted: Color
 ) {
+    val context = LocalContext.current
+
+    var staticFx by remember { mutableStateOf(RadioEffects.staticEnabled) }
+    var staticVolume by remember { mutableStateOf(RadioEffects.staticVolume) }
+    var staticFreq by remember { mutableStateOf(RadioEffects.staticFrequency) }
+    var staticMinDur by remember { mutableStateOf(RadioEffects.staticMinDurationSec) }
+    var staticMaxDur by remember { mutableStateOf(RadioEffects.staticMaxDurationSec) }
+
+    var loFiFx by remember { mutableStateOf(RadioEffects.loFiEnabled) }
+    var loFiIntensity by remember { mutableStateOf(RadioEffects.loFiIntensity) }
+
+    var commFreq by remember { mutableStateOf(RadioEffects.commercialFrequency) }
+    var commMaxConsec by remember { mutableStateOf(RadioEffects.commercialMaxConsecutive) }
+    var commVolume by remember { mutableStateOf(RadioEffects.commercialVolume) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = bg,
         title = { Text("Setup", color = text) },
         text = {
-            Column {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     if (hasFolder) "Song folder selected." else "No song folder selected yet.",
                     color = muted, fontSize = 13.sp
@@ -623,12 +828,9 @@ fun SetupDialog(
                 Spacer(Modifier.height(16.dp))
                 Text("Year", color = muted, fontSize = 13.sp)
                 Spacer(Modifier.height(6.dp))
-
                 (1990..1999).toList().chunked(5).forEach { rowYears ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         rowYears.forEach { y ->
@@ -643,31 +845,136 @@ fun SetupDialog(
                                     .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    yStr,
-                                    color = if (selected) Color.Black else text,
-                                    fontSize = 13.sp
-                                )
+                                Text(yStr, color = if (selected) Color.Black else text, fontSize = 13.sp)
                             }
                         }
                     }
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Text("Audio Effects", color = muted, fontSize = 13.sp)
-                Spacer(Modifier.height(4.dp))
+                Text("Faceplate", color = muted, fontSize = 13.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Theme.values().forEach { t ->
+                        val selected = t == theme
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (selected) accent else Color(0xFF0F172A))
+                                .clickable { onThemeSelected(t) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(t.label, color = if (selected) Color.Black else text, fontSize = 12.sp)
+                        }
+                    }
+                }
 
+                Spacer(Modifier.height(16.dp))
+                Text("Static Interference", color = muted, fontSize = 13.sp)
                 FxToggleRow(
-                    label = "Static Interference",
+                    label = "Enabled",
                     checked = staticFx,
-                    onCheckedChange = onStaticFxChanged,
+                    onCheckedChange = { v -> staticFx = v; RadioEffects.setStatic(context, v) },
                     text = text, accent = accent
                 )
+                if (staticFx) {
+                    LabeledSlider(
+                        label = "Volume", value = staticVolume, valueRange = 0f..1f,
+                        valueText = "${(staticVolume * 100).toInt()}%",
+                        onValueChange = { v -> staticVolume = v; RadioEffects.setStaticVolume(context, v) },
+                        accent = accent, text = text, muted = muted
+                    )
+                    LabeledSlider(
+                        label = "Frequency", value = staticFreq, valueRange = 0f..1f,
+                        valueText = "${(staticFreq * 100).toInt()}%",
+                        onValueChange = { v -> staticFreq = v; RadioEffects.setStaticFrequency(context, v) },
+                        accent = accent, text = text, muted = muted
+                    )
+                    LabeledSlider(
+                        label = "Min Duration", value = staticMinDur, valueRange = 0.1f..5f,
+                        valueText = "${"%.1f".format(staticMinDur)}s",
+                        onValueChange = { v ->
+                            staticMinDur = v
+                            if (staticMaxDur < v) { staticMaxDur = v; RadioEffects.setStaticMaxDuration(context, v) }
+                            RadioEffects.setStaticMinDuration(context, v)
+                        },
+                        accent = accent, text = text, muted = muted
+                    )
+                    LabeledSlider(
+                        label = "Max Duration", value = staticMaxDur, valueRange = 0.1f..5f,
+                        valueText = "${"%.1f".format(staticMaxDur)}s",
+                        onValueChange = { v ->
+                            staticMaxDur = v
+                            if (staticMinDur > v) { staticMinDur = v; RadioEffects.setStaticMinDuration(context, v) }
+                            RadioEffects.setStaticMaxDuration(context, v)
+                        },
+                        accent = accent, text = text, muted = muted
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("Lo-Fi Radio Tone", color = muted, fontSize = 13.sp)
                 FxToggleRow(
-                    label = "Lo-Fi Radio Tone",
+                    label = "Enabled",
                     checked = loFiFx,
-                    onCheckedChange = onLoFiFxChanged,
+                    onCheckedChange = { v -> loFiFx = v; RadioEffects.setLoFi(context, v) },
                     text = text, accent = accent
+                )
+                if (loFiFx) {
+                    LabeledSlider(
+                        label = "Intensity", value = loFiIntensity, valueRange = 0f..1f,
+                        valueText = "${(loFiIntensity * 100).toInt()}%",
+                        onValueChange = { v -> loFiIntensity = v; RadioEffects.setLoFiIntensity(context, v) },
+                        accent = accent, text = text, muted = muted
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("Commercials", color = muted, fontSize = 13.sp)
+                Text(
+                    "Reads from a \"Commercials\" folder at the top level of your song folder.",
+                    color = muted, fontSize = 11.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                LabeledSlider(
+                    label = "Frequency", value = commFreq, valueRange = 0f..0.5f,
+                    valueText = "${(commFreq * 100).toInt()}%",
+                    onValueChange = { v -> commFreq = v; RadioEffects.setCommercialFrequency(context, v) },
+                    accent = accent, text = text, muted = muted
+                )
+                Text("Max Consecutive", color = text, fontSize = 13.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    (1..3).forEach { n ->
+                        val selected = n == commMaxConsec
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (selected) accent else Color(0xFF0F172A))
+                                .clickable {
+                                    commMaxConsec = n
+                                    RadioEffects.setCommercialMaxConsecutive(context, n)
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(n.toString(), color = if (selected) Color.Black else text, fontSize = 13.sp)
+                        }
+                    }
+                }
+                LabeledSlider(
+                    label = "Volume", value = commVolume, valueRange = 0f..1f,
+                    valueText = "${(commVolume * 100).toInt()}%",
+                    onValueChange = { v -> commVolume = v; RadioEffects.setCommercialVolume(context, v) },
+                    accent = accent, text = text, muted = muted
                 )
             }
         },
@@ -685,9 +992,7 @@ fun FxToggleRow(
     text: Color, accent: Color
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -695,10 +1000,33 @@ fun FxToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
-                checkedTrackColor = accent
-            )
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = accent)
+        )
+    }
+}
+
+@Composable
+fun LabeledSlider(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    onValueChange: (Float) -> Unit,
+    accent: Color, text: Color, muted: Color
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, color = text, fontSize = 13.sp)
+            Text(valueText, color = muted, fontSize = 13.sp)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
         )
     }
 }
