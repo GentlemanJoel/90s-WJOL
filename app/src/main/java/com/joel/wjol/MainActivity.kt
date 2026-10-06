@@ -84,7 +84,9 @@ class MainActivity : ComponentActivity() {
         // Keep the screen on while the "radio" is up - it lives on a car dash.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        player = ExoPlayer.Builder(this).build().apply {
+        RadioEffects.loadFromPrefs(this)
+
+        player = ExoPlayer.Builder(this, EffectsRenderersFactory(this)).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -159,16 +161,46 @@ fun loadSongs(context: Context, treeUri: Uri, year: String, genreFolder: String)
 }
 
 // ---------------------------------------------------------------------------
-// Radio engine. One permanent listener - no per-tune listener churn.
+// Radio engine - each station keeps its own virtual timeline (song + elapsed
+// position) running on the real clock, even while you're tuned to a
+// different one. Switching back resumes logically instead of rerolling,
+// same as walking back to a real radio that never stopped broadcasting.
+//
+// Durations are only known for certain once a song has actually been played
+// (ExoPlayer reports it on STATE_READY) - cached per song URI from then on.
+// A song that's never been played yet uses an assumed 2.5-4 minute length
+// for simulation purposes; once it's actually loaded, playback self-corrects
+// to the real duration.
 // ---------------------------------------------------------------------------
 class RadioEngine(private val player: ExoPlayer) {
 
     var currentSong by mutableStateOf<Song?>(null)
         private set
 
-    private var pool: List<Song> = emptyList()
-    private var pendingSeekIn = false
+    private data class StationState(
+        var song: Song,
+        var anchorRealtimeMs: Long,
+        var anchorPositionMs: Long,
+        var durationMs: Long
+    )
+
+    private sealed class PendingSeek {
+        data class Percent(val pct: Double) : PendingSeek()
+        data class Absolute(val ms: Long) : PendingSeek()
+    }
+
+    private val states = HashMap<Int, StationState>()
+    private val durationCache = HashMap<Uri, Long>()
+    private var activeStationIndex = -1
+    private var activePool: List<Song> = emptyList()
+    private var lastYear: String? = null
+    private var pendingSeek: PendingSeek? = null
     private var consecutiveErrors = 0
+
+    companion object {
+        private const val MIN_ASSUMED_DURATION_MS = 150_000L
+        private const val MAX_ASSUMED_DURATION_MS = 240_000L
+    }
 
     init {
         player.addListener(object : Player.Listener {
@@ -176,57 +208,131 @@ class RadioEngine(private val player: ExoPlayer) {
                 when (state) {
                     Player.STATE_READY -> {
                         consecutiveErrors = 0
-                        if (pendingSeekIn) {
-                            pendingSeekIn = false
-                            val dur = player.duration
-                            if (dur > 0 && dur != C.TIME_UNSET) {
-                                player.seekTo((dur * Random.nextDouble(0.10, 0.70)).toLong())
+                        val dur = player.duration
+                        if (dur > 0 && dur != C.TIME_UNSET) {
+                            currentSong?.let { durationCache[it.uri] = dur }
+                            states[activeStationIndex]?.durationMs = dur
+
+                            pendingSeek?.let { ps ->
+                                val target = when (ps) {
+                                    is PendingSeek.Percent -> (dur * ps.pct).toLong()
+                                    is PendingSeek.Absolute -> ps.ms.coerceIn(0, (dur - 250).coerceAtLeast(0))
+                                }
+                                player.seekTo(target)
+                                states[activeStationIndex]?.anchorPositionMs = target
+                                pendingSeek = null
                             }
                         }
                     }
-                    Player.STATE_ENDED -> playRandom(seekIn = false)
+                    Player.STATE_ENDED -> advance()
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 // Bad/unreadable file - move on, but don't spin forever if they're all bad.
                 consecutiveErrors++
-                if (consecutiveErrors < 5) playRandom(seekIn = false) else player.stop()
+                if (consecutiveErrors < 5) advance() else player.stop()
             }
         })
     }
 
-    fun tuneToStation(newPool: List<Song>) {
-        pool = newPool
-        consecutiveErrors = 0
-        playRandom(seekIn = true)
-    }
+    /** Called whenever the UI wants station [stationIndex] (for [year]) to be live. */
+    fun tuneToStation(stationIndex: Int, pool: List<Song>, year: String) {
+        if (year != lastYear) {
+            // A different year is effectively a different set of broadcasts -
+            // continuity only makes sense within the same year's song pool.
+            states.clear()
+            activeStationIndex = -1
+            lastYear = year
+        }
 
-    private fun playRandom(seekIn: Boolean) {
+        // Snapshot the station we're leaving so it keeps "running" while away.
+        if (activeStationIndex >= 0 && activeStationIndex != stationIndex) {
+            currentSong?.let { leaving ->
+                val dur = player.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+                    ?: states[activeStationIndex]?.durationMs?.takeIf { it > 0 }
+                    ?: durationCache[leaving.uri]
+                    ?: randomAssumedDuration()
+                states[activeStationIndex] = StationState(
+                    song = leaving,
+                    anchorRealtimeMs = android.os.SystemClock.elapsedRealtime(),
+                    anchorPositionMs = player.currentPosition.coerceAtLeast(0),
+                    durationMs = dur
+                )
+            }
+        }
+
+        activeStationIndex = stationIndex
+        activePool = pool
+        consecutiveErrors = 0
+
         if (pool.isEmpty()) {
             currentSong = null
-            pendingSeekIn = false
+            pendingSeek = null
             player.stop()
             player.clearMediaItems()
             return
         }
 
-        // Avoid playing the same track twice in a row when there's a choice.
-        var next = pool[Random.nextInt(pool.size)]
-        if (pool.size > 1) {
-            var guard = 0
-            while (next.uri == currentSong?.uri && guard < 10) {
-                next = pool[Random.nextInt(pool.size)]
-                guard++
-            }
+        val existing = states[stationIndex]
+        if (existing == null || pool.none { it.uri == existing.song.uri }) {
+            // Never tuned before this session (or the saved song vanished
+            // from the pool) - fresh join, like walking up to a real radio.
+            startSong(pickRandom(pool, exclude = null), PendingSeek.Percent(Random.nextDouble(0.10, 0.70)))
+            return
         }
 
-        currentSong = next
-        pendingSeekIn = seekIn
-        player.setMediaItem(MediaItem.fromUri(next.uri))
+        // Fast-forward through whatever would have played while we were away.
+        val now = android.os.SystemClock.elapsedRealtime()
+        var elapsed = existing.anchorPositionMs + (now - existing.anchorRealtimeMs)
+        var song = existing.song
+        var duration = existing.durationMs.takeIf { it > 0 } ?: durationCache[song.uri] ?: randomAssumedDuration()
+
+        var guard = 0
+        while (elapsed >= duration && guard < 50) {
+            elapsed -= duration
+            song = pickRandom(pool, exclude = song)
+            duration = durationCache[song.uri] ?: randomAssumedDuration()
+            guard++
+        }
+
+        states[stationIndex] = StationState(song, now, elapsed.coerceAtLeast(0), duration)
+        startSong(song, PendingSeek.Absolute(elapsed.coerceAtLeast(0)))
+    }
+
+    private fun advance() {
+        if (activePool.isEmpty()) return
+        val next = pickRandom(activePool, exclude = currentSong)
+        states[activeStationIndex] = StationState(
+            song = next,
+            anchorRealtimeMs = android.os.SystemClock.elapsedRealtime(),
+            anchorPositionMs = 0L,
+            durationMs = durationCache[next.uri] ?: randomAssumedDuration()
+        )
+        startSong(next, pendingSeek = null)
+    }
+
+    private fun startSong(song: Song, pendingSeek: PendingSeek?) {
+        currentSong = song
+        this.pendingSeek = pendingSeek
+        player.setMediaItem(MediaItem.fromUri(song.uri))
         player.prepare()
         player.playWhenReady = true
     }
+
+    private fun pickRandom(pool: List<Song>, exclude: Song?): Song {
+        if (pool.size == 1) return pool[0]
+        var pick = pool[Random.nextInt(pool.size)]
+        var guard = 0
+        while (pick.uri == exclude?.uri && guard < 10) {
+            pick = pool[Random.nextInt(pool.size)]
+            guard++
+        }
+        return pick
+    }
+
+    private fun randomAssumedDuration(): Long =
+        Random.nextLong(MIN_ASSUMED_DURATION_MS, MAX_ASSUMED_DURATION_MS)
 }
 
 // ---------------------------------------------------------------------------
@@ -247,6 +353,8 @@ fun WjolRadioApp(
     var stationIndex by rememberSaveable { mutableStateOf(0) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var staticFx by remember { mutableStateOf(RadioEffects.staticEnabled) }
+    var loFiFx by remember { mutableStateOf(RadioEffects.loFiEnabled) }
 
     val bg = Color(0xFF0F172A)
     val panel = Color(0xFF1E293B)
@@ -261,7 +369,7 @@ fun WjolRadioApp(
         loading = true
         val pool = SongCache.get(context, treeUri, year, STATIONS[stationIndex].folder)
         loading = false
-        engine.tuneToStation(pool)
+        engine.tuneToStation(stationIndex, pool, year)
     }
 
     fun step(delta: Int) {
@@ -394,6 +502,16 @@ fun WjolRadioApp(
                 year = y
                 onYearChanged(y)
             },
+            staticFx = staticFx,
+            onStaticFxChanged = { v ->
+                staticFx = v
+                RadioEffects.setStatic(context, v)
+            },
+            loFiFx = loFiFx,
+            onLoFiFxChanged = { v ->
+                loFiFx = v
+                RadioEffects.setLoFi(context, v)
+            },
             onDismiss = { showSetup = false },
             bg = panel, text = text, accent = accent, muted = muted
         )
@@ -473,6 +591,10 @@ fun SetupDialog(
     hasFolder: Boolean,
     onPickFolder: () -> Unit,
     onYearSelected: (String) -> Unit,
+    staticFx: Boolean,
+    onStaticFxChanged: (Boolean) -> Unit,
+    loFiFx: Boolean,
+    onLoFiFxChanged: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     bg: Color, text: Color, accent: Color, muted: Color
 ) {
@@ -529,10 +651,53 @@ fun SetupDialog(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(16.dp))
+                Text("Audio Effects", color = muted, fontSize = 13.sp)
+                Spacer(Modifier.height(4.dp))
+
+                FxToggleRow(
+                    label = "Static Interference",
+                    checked = staticFx,
+                    onCheckedChange = onStaticFxChanged,
+                    text = text, accent = accent
+                )
+                FxToggleRow(
+                    label = "Lo-Fi Radio Tone",
+                    checked = loFiFx,
+                    onCheckedChange = onLoFiFxChanged,
+                    text = text, accent = accent
+                )
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Close", color = accent) }
         }
     )
+}
+
+@Composable
+fun FxToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    text: Color, accent: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = text, fontSize = 14.sp)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = accent
+            )
+        )
+    }
 }

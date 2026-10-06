@@ -60,6 +60,24 @@ WJOL/
 
 The app remembers your folder choice and year between launches.
 
+## Station Continuity (new)
+
+Each station now tracks its own timeline in the background, even while you're
+listening to a different one. Switch Country -> Pop -> back to Country and
+you'll land further into whatever Country "would have" played in the
+meantime - not a fresh random reroll. First time you ever tune a station
+(or switch years) it's a fresh random join, same as before.
+
+## Audio Effects
+
+Two toggles in **SETUP**:
+- **Static Interference** - random white-noise bursts, random length (0.3-2.5s), random interval (20-90s). Runs on its own clock, keeps firing even across station changes.
+- **Lo-Fi Radio Tone** - bandpass filter + bit-crush to mimic an old car speaker/AM reception.
+
+Both default **on**. Toggling takes effect almost instantly (next audio buffer).
+
+This is the most technically fragile part of the app so far - real-time audio DSP wired into ExoPlayer's internals. If the build fails on this, paste the error and we'll adjust the specific API call.
+
 ## What to actually test
 
 - Does the random seek-in feel convincing - like you're joining a song already playing?
