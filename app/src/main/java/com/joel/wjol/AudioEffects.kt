@@ -25,10 +25,10 @@ object RadioEffects {
 
     // 0f..1f - how loud the noise burst is mixed in (additive overlay, so
     // the song stays audible underneath even at high settings).
-    @Volatile var staticVolume: Float = 0.5f
+    @Volatile var staticVolume: Float = 0.3f
 
     // 0f..1f - how often bursts fire. 0 = rare (~every 3 min), 1 = frequent (~every 8s).
-    @Volatile var staticFrequency: Float = 0.4f
+    @Volatile var staticFrequency: Float = 0.3f
 
     @Volatile var staticMinDurationSec: Float = 0.3f
     @Volatile var staticMaxDurationSec: Float = 2.5f
@@ -57,8 +57,8 @@ object RadioEffects {
         staticEnabled = p.getBoolean(KEY_STATIC, true)
         loFiEnabled = p.getBoolean(KEY_LOFI, true)
         loFiIntensity = p.getFloat(KEY_LOFI_INTENSITY, 0.7f)
-        staticVolume = p.getFloat(KEY_STATIC_VOLUME, 0.5f)
-        staticFrequency = p.getFloat(KEY_STATIC_FREQ, 0.4f)
+        staticVolume = p.getFloat(KEY_STATIC_VOLUME, 0.3f)
+        staticFrequency = p.getFloat(KEY_STATIC_FREQ, 0.3f)
         staticMinDurationSec = p.getFloat(KEY_STATIC_MIN_DUR, 0.3f)
         staticMaxDurationSec = p.getFloat(KEY_STATIC_MAX_DUR, 2.5f)
         commercialFrequency = p.getFloat(KEY_COMM_FREQ, 0.15f)
@@ -68,8 +68,20 @@ object RadioEffects {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun setStatic(context: Context, v: Boolean) { staticEnabled = v; prefs(context).edit().putBoolean(KEY_STATIC, v).apply() }
-    fun setLoFi(context: Context, v: Boolean) { loFiEnabled = v; prefs(context).edit().putBoolean(KEY_LOFI, v).apply() }
+    /** Called on the main thread when Static or Lo-Fi is switched on/off (keeps Android Auto's buttons in sync). */
+    @Volatile var onTogglesChanged: (() -> Unit)? = null
+
+    fun setStatic(context: Context, v: Boolean) {
+        staticEnabled = v
+        prefs(context).edit().putBoolean(KEY_STATIC, v).apply()
+        onTogglesChanged?.invoke()
+    }
+
+    fun setLoFi(context: Context, v: Boolean) {
+        loFiEnabled = v
+        prefs(context).edit().putBoolean(KEY_LOFI, v).apply()
+        onTogglesChanged?.invoke()
+    }
     fun setLoFiIntensity(context: Context, v: Float) { loFiIntensity = v; prefs(context).edit().putFloat(KEY_LOFI_INTENSITY, v).apply() }
     fun setStaticVolume(context: Context, v: Float) { staticVolume = v; prefs(context).edit().putFloat(KEY_STATIC_VOLUME, v).apply() }
     fun setStaticFrequency(context: Context, v: Float) { staticFrequency = v; prefs(context).edit().putFloat(KEY_STATIC_FREQ, v).apply() }
@@ -92,6 +104,8 @@ class StaticAudioProcessor : BaseAudioProcessor() {
     private var sampleRateHz = 0
     private var samplesUntilNextBurst = -1L
     private var samplesRemainingInBurst = 0L
+    private var currentBurstLength = 0L
+    private var noiseLpState = 0.0
     private val random = Random(System.nanoTime())
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -132,14 +146,28 @@ class StaticAudioProcessor : BaseAudioProcessor() {
         }
 
         val volume = RadioEffects.staticVolume.coerceIn(0f, 1f)
+        // ~20ms fade in/out so bursts don't click/pop at the edges, and a
+        // light low-pass so the noise reads as hiss rather than harsh
+        // full-spectrum static.
+        val fadeSamples = (0.02 * sampleRateHz).toLong().coerceAtLeast(1)
+        val lpCoeff = 0.35
 
         while (inputBuffer.remaining() >= 2) {
             if (samplesRemainingInBurst <= 0 && samplesUntilNextBurst <= 0) {
-                samplesRemainingInBurst = nextBurstLength()
+                currentBurstLength = nextBurstLength()
+                samplesRemainingInBurst = currentBurstLength
             }
             val sample = inputBuffer.short
             val out: Short = if (samplesRemainingInBurst > 0 && volume > 0f) {
-                val noise = ((random.nextInt(65536) - 32768) * volume).toInt()
+                val rawNoise = (random.nextInt(65536) - 32768).toDouble()
+                noiseLpState += (rawNoise - noiseLpState) * lpCoeff
+
+                val elapsed = currentBurstLength - samplesRemainingInBurst
+                val fadeIn = (elapsed.toDouble() / fadeSamples).coerceIn(0.0, 1.0)
+                val fadeOut = (samplesRemainingInBurst.toDouble() / fadeSamples).coerceIn(0.0, 1.0)
+                val envelope = minOf(fadeIn, fadeOut)
+
+                val noise = (noiseLpState * volume * envelope).toInt()
                 (sample + noise).coerceIn(-32768, 32767).toShort()
             } else {
                 sample
@@ -165,6 +193,8 @@ class StaticAudioProcessor : BaseAudioProcessor() {
     override fun onReset() {
         samplesUntilNextBurst = -1
         samplesRemainingInBurst = 0
+        currentBurstLength = 0
+        noiseLpState = 0.0
     }
 
     override fun isActive(): Boolean = true
@@ -178,27 +208,24 @@ class StaticAudioProcessor : BaseAudioProcessor() {
 class LoFiAudioProcessor : BaseAudioProcessor() {
 
     private var channelCount = 0
+    private var sampleRateHz = 0
     private lateinit var hpPrevIn: DoubleArray
     private lateinit var hpPrevOut: DoubleArray
     private lateinit var lpPrevOut: DoubleArray
-    private var hpCoeff = 0.0
-    private var lpCoeff = 0.0
+    private lateinit var holdValue: DoubleArray
+    private lateinit var holdCounter: IntArray
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             throw UnhandledAudioFormatException(inputAudioFormat)
         }
         channelCount = inputAudioFormat.channelCount
+        sampleRateHz = inputAudioFormat.sampleRate
         hpPrevIn = DoubleArray(channelCount)
         hpPrevOut = DoubleArray(channelCount)
         lpPrevOut = DoubleArray(channelCount)
-
-        val dt = 1.0 / inputAudioFormat.sampleRate
-        val rcHigh = 1.0 / (2 * Math.PI * 300.0)
-        hpCoeff = rcHigh / (rcHigh + dt)
-        val rcLow = 1.0 / (2 * Math.PI * 3400.0)
-        lpCoeff = dt / (rcLow + dt)
-
+        holdValue = DoubleArray(channelCount)
+        holdCounter = IntArray(channelCount)
         return inputAudioFormat
     }
 
@@ -214,6 +241,23 @@ class LoFiAudioProcessor : BaseAudioProcessor() {
         }
 
         val wet = RadioEffects.loFiIntensity.coerceIn(0f, 1f).toDouble()
+        val dt = 1.0 / sampleRateHz
+
+        // Band narrows as intensity rises - a worse and worse "radio speaker".
+        val highCutoff = 300.0 + wet * 500.0
+        val lowCutoff = 3400.0 - wet * 1500.0
+        val rcHigh = 1.0 / (2 * Math.PI * highCutoff)
+        val hpCoeff = rcHigh / (rcHigh + dt)
+        val rcLow = 1.0 / (2 * Math.PI * lowCutoff)
+        val lpCoeff = dt / (rcLow + dt)
+
+        // Bit-depth crush, sample-and-hold downsample, and tanh soft-clip drive -
+        // all scale with intensity so the slider has real range from "barely
+        // there" to "crushed AM speaker".
+        val crushStep = 24.0 + wet * 1800.0
+        val holdSamples = 1 + (wet * 3.0).toInt() // 1..4
+        val drive = 1.0 + wet * 3.5
+
         var channel = 0
         while (inputBuffer.remaining() >= 2) {
             val sample = inputBuffer.short.toDouble()
@@ -225,10 +269,17 @@ class LoFiAudioProcessor : BaseAudioProcessor() {
             val lpOut = lpPrevOut[channel] + lpCoeff * (hpOut - lpPrevOut[channel])
             lpPrevOut[channel] = lpOut
 
-            val crushed = Math.round(lpOut / 384.0) * 384.0
-            val driven = (crushed * 1.15).coerceIn(-32768.0, 32767.0)
+            val crushed = Math.round(lpOut / crushStep) * crushStep
+            val driven = Math.tanh((crushed / 32768.0) * drive) * 32768.0
 
-            val blended = (sample * (1.0 - wet) + driven * wet).coerceIn(-32768.0, 32767.0)
+            if (holdCounter[channel] <= 0) {
+                holdValue[channel] = driven
+                holdCounter[channel] = holdSamples
+            }
+            holdCounter[channel]--
+
+            val processed = holdValue[channel].coerceIn(-32768.0, 32767.0)
+            val blended = (sample * (1.0 - wet) + processed * wet).coerceIn(-32768.0, 32767.0)
 
             outputBuffer.putShort(blended.toInt().toShort())
             channel = (channel + 1) % channelCount
@@ -240,6 +291,7 @@ class LoFiAudioProcessor : BaseAudioProcessor() {
     override fun onReset() {
         if (::hpPrevIn.isInitialized) {
             hpPrevIn.fill(0.0); hpPrevOut.fill(0.0); lpPrevOut.fill(0.0)
+            holdValue.fill(0.0); holdCounter.fill(0)
         }
     }
 

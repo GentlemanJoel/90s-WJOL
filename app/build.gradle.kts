@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Shared signing key (the same one your other apps use). The GitHub workflow
+// decodes it from the repo secrets. Without those secrets the build still
+// works, but falls back to a throwaway debug key (uninstall before updating).
+val sharedKeystore: String? = System.getenv("WJOL_KEYSTORE")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.joel.wjol"
     compileSdk = 34
@@ -11,8 +16,19 @@ android {
         applicationId = "com.joel.wjol"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0-v1"
+        versionCode = 3
+        versionName = "2.0.1"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            if (sharedKeystore != null) {
+                storeFile = file(sharedKeystore)
+                storePassword = System.getenv("WJOL_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("WJOL_KEY_ALIAS")
+                keyPassword = System.getenv("WJOL_KEY_PASSWORD")
+            }
+        }
     }
 
     buildFeatures {
@@ -59,4 +75,6 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
+    // Android Auto + background playback (MediaLibraryService / MediaSession).
+    implementation("androidx.media3:media3-session:1.4.1")
 }

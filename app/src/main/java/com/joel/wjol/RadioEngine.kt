@@ -1,0 +1,504 @@
+package com.joel.wjol
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.random.Random
+
+// ---------------------------------------------------------------------------
+// The radio itself. There is exactly one per app process, shared by the phone
+// screen and the media service that Android Auto talks to, so both always
+// show and control the same station. Use it from the main thread only.
+//
+// Each station keeps its own virtual timeline (song + elapsed position)
+// running on the real clock, even while you're tuned to a different one or
+// the radio is off. Switching back resumes logically instead of rerolling.
+//
+// Commercials interject between songs (not mid-song): after a song ends,
+// the engine rolls against commercialFrequency, up to commercialMaxConsecutive
+// in a row, played at commercialVolume. They don't touch station continuity.
+//
+// Power: OFF pauses the player (so Android Auto shows a proper play/pause
+// state). The station keeps "broadcasting" on the real clock while off, so
+// turning it back on lands at the live position, just like a real radio.
+// ---------------------------------------------------------------------------
+class RadioEngine private constructor(private val appContext: Context) {
+
+    companion object {
+        @Volatile
+        private var instance: RadioEngine? = null
+
+        fun get(context: Context): RadioEngine =
+            instance ?: synchronized(this) {
+                instance ?: RadioEngine(context.applicationContext).also { instance = it }
+            }
+
+        private const val MIN_ASSUMED_DURATION_MS = 150_000L
+        private const val MAX_ASSUMED_DURATION_MS = 240_000L
+    }
+
+    val player: ExoPlayer = ExoPlayer.Builder(appContext, EffectsRenderersFactory(appContext))
+        .setLooper(Looper.getMainLooper())
+        .setHandleAudioBecomingNoisy(true) // car / Bluetooth disconnects = radio off
+        .build()
+        .apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
+            setWakeMode(C.WAKE_MODE_LOCAL)
+        }
+
+    // ---- State the phone screen observes ----
+    var stationIndex by mutableStateOf(0)
+        private set
+    var year by mutableStateOf(DEFAULT_YEAR)
+        private set
+    var treeUri by mutableStateOf<Uri?>(null)
+        private set
+    var isPoweredOn by mutableStateOf(false)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var currentSong by mutableStateOf<Song?>(null)
+        private set
+    var isCommercial by mutableStateOf(false)
+        private set
+
+    /** Called on the main thread when the year or song folder changes (Android Auto refreshes its lists). */
+    var onLibraryChanged: (() -> Unit)? = null
+
+    private data class StationState(
+        var song: Song,
+        var anchorRealtimeMs: Long,
+        var anchorPositionMs: Long,
+        var durationMs: Long
+    )
+
+    private sealed class PendingSeek {
+        data class Percent(val pct: Double) : PendingSeek()
+        data class Absolute(val ms: Long) : PendingSeek()
+    }
+
+    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val io: ExecutorService = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    private val states = HashMap<Int, StationState>()
+    private val durationCache = HashMap<Uri, Long>()
+    private var activeStationIndex = -1
+    private var activePool: List<Song> = emptyList()
+    private var commercialPool: List<Song> = emptyList()
+    private var consecutiveCommercials = 0
+    private var lastYear: String? = null
+    private var pendingSeek: PendingSeek? = null
+    private var consecutiveErrors = 0
+    private var tuneGeneration = 0
+    private var everStarted = false
+
+    init {
+        RadioEffects.loadFromPrefs(appContext)
+        stationIndex = prefs.getInt(KEY_STATION, 0).coerceIn(0, STATIONS.size - 1)
+        year = prefs.getString(KEY_YEAR, null)?.takeIf { it in YEARS } ?: DEFAULT_YEAR
+        treeUri = prefs.getString(KEY_TREE_URI, null)?.let { Uri.parse(it) }
+
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_READY -> onReady()
+                    Player.STATE_ENDED -> handleTrackEnded()
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) {
+                    isPoweredOn = true
+                } else {
+                    // Paused from anywhere (PWR, Android Auto, the car shutting off,
+                    // another app taking the audio) = radio off. Freeze the station
+                    // so it keeps "broadcasting" on the real clock while off.
+                    snapshotActiveStation()
+                    isPoweredOn = false
+                    tuneGeneration++
+                    loading = false
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                consecutiveErrors++
+                if (isCommercial) {
+                    isCommercial = false
+                    applyVolume()
+                }
+                if (consecutiveErrors < 5) advance() else player.stop()
+            }
+        })
+        applyVolume()
+        reloadCommercials()
+    }
+
+    // -----------------------------------------------------------------------
+    // Controls (phone screen, Android Auto, steering wheel, voice)
+    // -----------------------------------------------------------------------
+
+    /** The phone app turns the radio on the first time it opens in this process, as before. */
+    fun onAppOpened() {
+        if (!everStarted) powerOn()
+    }
+
+    fun powerOn() {
+        everStarted = true
+        if (isPoweredOn && (loading || isTunedToSelection())) return
+        isPoweredOn = true
+        requestTune()
+    }
+
+    fun powerOff() {
+        isPoweredOn = false
+        tuneGeneration++
+        loading = false
+        player.pause()
+    }
+
+    fun togglePower() {
+        if (isPoweredOn) powerOff() else powerOn()
+    }
+
+    fun selectStation(index: Int) = tune(index, null)
+
+    fun stepStation(delta: Int) = tune(stationIndex + delta, null)
+
+    fun changeYear(newYear: String) {
+        if (newYear !in YEARS || newYear == year) return
+        year = newYear
+        prefs.edit().putString(KEY_YEAR, newYear).apply()
+        onLibraryChanged?.invoke()
+        if (isPoweredOn) requestTune()
+    }
+
+    /** Selects a station (and optionally a year) in one step, so voice requests only tune once. */
+    fun tune(index: Int, newYear: String?) {
+        val target = index.mod(STATIONS.size)
+        val yearChanges = newYear != null && newYear in YEARS && newYear != year
+        if (!yearChanges && target == stationIndex && isPoweredOn && (loading || isTunedToSelection())) return
+        if (yearChanges && newYear != null) {
+            year = newYear
+            prefs.edit().putString(KEY_YEAR, newYear).apply()
+            onLibraryChanged?.invoke()
+        }
+        if (target != stationIndex) {
+            stationIndex = target
+            prefs.edit().putInt(KEY_STATION, target).apply()
+        }
+        if (isPoweredOn) requestTune()
+    }
+
+    /** New song folder from the phone's folder picker. Starts playing right away. */
+    fun changeFolder(uri: Uri) {
+        prefs.edit().putString(KEY_TREE_URI, uri.toString()).apply()
+        SongCache.clear()
+        CommercialCache.clear()
+        states.clear()
+        activeStationIndex = -1
+        treeUri = uri
+        reloadCommercials()
+        onLibraryChanged?.invoke()
+        everStarted = true
+        isPoweredOn = true
+        requestTune()
+    }
+
+    /** Handles a station or year picked in Android Auto (see RadioService media IDs). */
+    fun handleMediaRequest(mediaId: String) {
+        when {
+            mediaId.startsWith(STATION_PREFIX) -> {
+                val body = mediaId.removePrefix(STATION_PREFIX)
+                val index = body.substringBefore('@').toIntOrNull() ?: return
+                val requestedYear = body.substringAfter('@', "").takeIf { it in YEARS }
+                tune(index, requestedYear)
+            }
+            mediaId.startsWith(YEAR_PREFIX) -> changeYear(mediaId.removePrefix(YEAR_PREFIX))
+        }
+    }
+
+    /** Best station match for a spoken request like "play grunge" or "play 104.9". */
+    fun stationForQuery(query: String?): Int {
+        val q = query?.lowercase()?.trim().orEmpty()
+        if (q.isEmpty()) return stationIndex
+        STATIONS.forEachIndexed { i, st -> if (q.contains(st.freq)) return i }
+        // Most specific words first so "grunge rock" doesn't land on Alt Rock.
+        val keywords = listOf(
+            3 to listOf("grunge"),
+            5 to listOf("hip hop", "hip-hop", "hiphop", "rap"),
+            4 to listOf("r&b", "r and b", "rnb", "r n b", "rhythm and blues", "soul"),
+            0 to listOf("country"),
+            2 to listOf("alternative", "alt rock", "alt-rock", "rock"),
+            1 to listOf("pop"),
+        )
+        for ((index, words) in keywords) {
+            if (words.any { q.contains(it) }) return index
+        }
+        return stationIndex
+    }
+
+    /** A 1990-1999 year mentioned in a spoken request, if any. */
+    fun yearForQuery(query: String?): String? {
+        val q = query.orEmpty()
+        return YEARS.firstOrNull { q.contains(it) }
+    }
+
+    // -----------------------------------------------------------------------
+    // Tuning
+    // -----------------------------------------------------------------------
+
+    private fun isTunedToSelection(): Boolean =
+        activeStationIndex == stationIndex &&
+            lastYear == year &&
+            player.mediaItemCount > 0 &&
+            player.playWhenReady &&
+            player.playbackState != Player.STATE_IDLE
+
+    private fun requestTune() {
+        val uri = treeUri
+        if (uri == null) {
+            loading = false
+            return
+        }
+        val index = stationIndex
+        val tuneYear = year
+        val gen = ++tuneGeneration
+
+        // Leaving a station that's playing: freeze it so it keeps running.
+        if (activeStationIndex >= 0 && activeStationIndex != index && player.playWhenReady) {
+            snapshotActiveStation()
+        }
+
+        val folder = STATIONS[index].folder
+        val cached = SongCache.peek(tuneYear, folder)
+        if (cached != null) {
+            loading = false
+            tuneToStation(index, cached, tuneYear)
+            return
+        }
+
+        loading = true
+        io.execute {
+            val pool = SongCache.load(appContext, uri, tuneYear, folder)
+            main.post {
+                if (gen != tuneGeneration) return@post
+                loading = false
+                if (isPoweredOn) tuneToStation(index, pool, tuneYear)
+            }
+        }
+    }
+
+    private fun tuneToStation(index: Int, pool: List<Song>, tuneYear: String) {
+        if (isCommercial) {
+            isCommercial = false
+            consecutiveCommercials = 0
+            applyVolume()
+        }
+
+        if (tuneYear != lastYear) {
+            // A different year is effectively a different set of broadcasts -
+            // continuity only makes sense within the same year's song pool.
+            states.clear()
+            lastYear = tuneYear
+        }
+
+        activeStationIndex = index
+        activePool = pool
+        consecutiveErrors = 0
+
+        if (pool.isEmpty()) {
+            currentSong = null
+            pendingSeek = null
+            player.stop()
+            player.clearMediaItems()
+            return
+        }
+
+        val existing = states[index]
+        if (existing == null || pool.none { it.uri == existing.song.uri }) {
+            startSong(pickRandom(pool, exclude = null), PendingSeek.Percent(Random.nextDouble(0.10, 0.70)))
+            return
+        }
+
+        // Fast-forward through whatever would have played while we were away.
+        val now = SystemClock.elapsedRealtime()
+        var elapsed = existing.anchorPositionMs + (now - existing.anchorRealtimeMs)
+        var song = existing.song
+        var duration = existing.durationMs.takeIf { it > 0 } ?: durationCache[song.uri] ?: randomAssumedDuration()
+
+        var guard = 0
+        while (elapsed >= duration && guard < 50) {
+            elapsed -= duration
+            song = pickRandom(pool, exclude = song)
+            duration = durationCache[song.uri] ?: randomAssumedDuration()
+            guard++
+        }
+        if (elapsed >= duration) elapsed %= duration // away for hours - land somewhere in this song
+
+        val start = elapsed.coerceAtLeast(0)
+        states[index] = StationState(song, now, start, duration)
+        startSong(song, PendingSeek.Absolute(start))
+    }
+
+    /** Freezes the active station's position so its timeline keeps running while away/off. */
+    private fun snapshotActiveStation() {
+        val index = activeStationIndex
+        if (index < 0 || isCommercial || pendingSeek != null) return
+        if (player.mediaItemCount == 0) return
+        val song = currentSong ?: return
+        val dur = player.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+            ?: states[index]?.durationMs?.takeIf { it > 0 }
+            ?: durationCache[song.uri]
+            ?: randomAssumedDuration()
+        states[index] = StationState(
+            song = song,
+            anchorRealtimeMs = SystemClock.elapsedRealtime(),
+            anchorPositionMs = player.currentPosition.coerceAtLeast(0),
+            durationMs = dur
+        )
+    }
+
+    private fun onReady() {
+        consecutiveErrors = 0
+        val dur = player.duration
+        if (dur <= 0 || dur == C.TIME_UNSET) return
+        if (!isCommercial) {
+            currentSong?.let { durationCache[it.uri] = dur }
+            if (activeStationIndex >= 0) states[activeStationIndex]?.durationMs = dur
+        }
+        val seek = pendingSeek ?: return
+        val target = when (seek) {
+            is PendingSeek.Percent -> (dur * seek.pct).toLong()
+            is PendingSeek.Absolute -> seek.ms.coerceIn(0, (dur - 250).coerceAtLeast(0))
+        }
+        pendingSeek = null
+        player.seekTo(target)
+        if (!isCommercial && activeStationIndex >= 0) {
+            states[activeStationIndex]?.let {
+                it.anchorPositionMs = target
+                it.anchorRealtimeMs = SystemClock.elapsedRealtime()
+            }
+        }
+    }
+
+    private fun handleTrackEnded() {
+        if (isCommercial) {
+            isCommercial = false
+            applyVolume()
+        }
+        maybeInterjectOrAdvance()
+    }
+
+    private fun maybeInterjectOrAdvance() {
+        val shouldInterject = commercialPool.isNotEmpty() &&
+            RadioEffects.commercialFrequency > 0f &&
+            consecutiveCommercials < RadioEffects.commercialMaxConsecutive &&
+            Random.nextFloat() < RadioEffects.commercialFrequency
+
+        if (shouldInterject) {
+            consecutiveCommercials++
+            isCommercial = true
+            applyVolume()
+            val spot = commercialPool[Random.nextInt(commercialPool.size)]
+            currentSong = spot
+            pendingSeek = null
+            player.setMediaItem(buildItem(spot, isAd = true))
+            player.prepare()
+            player.playWhenReady = true
+            return
+        }
+
+        consecutiveCommercials = 0
+        advance()
+    }
+
+    private fun advance() {
+        if (activePool.isEmpty() || activeStationIndex < 0) return
+        val next = pickRandom(activePool, exclude = currentSong)
+        states[activeStationIndex] = StationState(
+            song = next,
+            anchorRealtimeMs = SystemClock.elapsedRealtime(),
+            anchorPositionMs = 0L,
+            durationMs = durationCache[next.uri] ?: randomAssumedDuration()
+        )
+        startSong(next, null)
+    }
+
+    private fun startSong(song: Song, seek: PendingSeek?) {
+        currentSong = song
+        pendingSeek = seek
+        player.setMediaItem(buildItem(song, isAd = false))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    /** The item Android Auto shows: song + artist, station line, faceplate artwork. */
+    private fun buildItem(song: Song, isAd: Boolean): MediaItem {
+        val index = activeStationIndex.coerceIn(0, STATIONS.size - 1)
+        val station = STATIONS[index]
+        val itemYear = lastYear ?: year
+        val stationLabel = "${station.freq} ${station.name}"
+        val art = Artwork.nowPlaying(station, index, itemYear, savedTheme(appContext), isAd)
+        val meta = MediaMetadata.Builder()
+            .setTitle(if (isAd) "Advertisement" else song.title)
+            .setArtist(if (isAd) stationLabel else song.artist)
+            .setAlbumTitle("$stationLabel · $itemYear")
+            .setStation(stationLabel)
+            .setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(stationMediaId(index))
+            .setUri(song.uri)
+            .setMediaMetadata(meta)
+            .build()
+    }
+
+    private fun applyVolume() {
+        player.volume = if (isCommercial) RadioEffects.commercialVolume.coerceIn(0f, 1f) else 1f
+    }
+
+    private fun reloadCommercials() {
+        val uri = treeUri ?: return
+        io.execute {
+            val pool = CommercialCache.load(appContext, uri)
+            main.post { if (treeUri == uri) commercialPool = pool }
+        }
+    }
+
+    private fun pickRandom(pool: List<Song>, exclude: Song?): Song {
+        if (pool.size == 1) return pool[0]
+        var pick = pool[Random.nextInt(pool.size)]
+        var guard = 0
+        while (pick.uri == exclude?.uri && guard < 10) {
+            pick = pool[Random.nextInt(pool.size)]
+            guard++
+        }
+        return pick
+    }
+
+    private fun randomAssumedDuration(): Long =
+        Random.nextLong(MIN_ASSUMED_DURATION_MS, MAX_ASSUMED_DURATION_MS)
+}

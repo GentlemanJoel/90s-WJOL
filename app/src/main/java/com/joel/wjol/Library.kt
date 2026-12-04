@@ -1,0 +1,123 @@
+package com.joel.wjol
+
+import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import java.util.concurrent.ConcurrentHashMap
+
+// ---------------------------------------------------------------------------
+// Stations. Frequencies are cosmetic. `folder` is what maps to disk.
+// ---------------------------------------------------------------------------
+data class Station(val freq: String, val name: String, val folder: String)
+
+val STATIONS = listOf(
+    Station("92.3", "Country", "Country"),
+    Station("94.7", "Pop", "Pop"),
+    Station("98.1", "Alt Rock", "Alternative Rock"),
+    Station("101.5", "Grunge", "Grunge"),
+    Station("104.9", "R&B", "R&B"),
+    Station("107.3", "Hip-Hop", "Hip-Hop"),
+)
+
+val YEARS: List<String> = (1990..1999).map { it.toString() }
+
+enum class Theme(val label: String, val settingsLabel: String) {
+    ALPINE("Alpine", "SETUP"),
+    KENWOOD("Kenwood", "FUNC"),
+    PANASONIC("Panasonic", "MENU"),
+    ECONOBOX("Econobox", "•")
+}
+
+const val PREFS = "wjol_prefs"
+const val KEY_TREE_URI = "tree_uri"
+const val KEY_YEAR = "year"
+const val KEY_THEME = "theme"
+const val KEY_STATION = "station"
+const val COMMERCIALS_FOLDER = "Commercials"
+const val DEFAULT_YEAR = "1995"
+
+data class Song(val uri: Uri, val artist: String, val title: String)
+
+fun savedTheme(context: Context): Theme {
+    val name = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_THEME, null)
+    return Theme.values().firstOrNull { it.name == name } ?: Theme.ALPINE
+}
+
+// ---------------------------------------------------------------------------
+// Song library. SAF directory listing is slow, so results are cached per
+// year+genre. load() blocks - the engine always calls it on a worker thread.
+// ---------------------------------------------------------------------------
+object SongCache {
+    private val cache = ConcurrentHashMap<String, List<Song>>()
+
+    fun clear() = cache.clear()
+
+    fun peek(year: String, genreFolder: String): List<Song>? = cache["$year/$genreFolder"]
+
+    fun load(context: Context, treeUri: Uri, year: String, genreFolder: String): List<Song> {
+        val key = "$year/$genreFolder"
+        cache[key]?.let { return it }
+        val loaded = loadSongs(context, treeUri, year, genreFolder)
+        cache[key] = loaded
+        return loaded
+    }
+}
+
+fun loadSongs(context: Context, treeUri: Uri, year: String, genreFolder: String): List<Song> {
+    return try {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+        val yearDir = root.listFiles()
+            .firstOrNull { it.isDirectory && it.name == year } ?: return emptyList()
+        val genreDir = yearDir.listFiles()
+            .firstOrNull { it.isDirectory && it.name == genreFolder } ?: return emptyList()
+        parseSongDir(genreDir, defaultArtist = "Unknown Artist")
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Commercials: one flat folder at the root (not per-year/genre) - e.g.
+// <chosen folder>/Commercials/*.mp3. Cached once per folder selection.
+// ---------------------------------------------------------------------------
+object CommercialCache {
+    @Volatile private var cached: List<Song>? = null
+    @Volatile private var cachedForUri: Uri? = null
+
+    fun clear() {
+        cached = null
+        cachedForUri = null
+    }
+
+    fun load(context: Context, treeUri: Uri): List<Song> {
+        val hit = cached
+        if (cachedForUri == treeUri && hit != null) return hit
+        val loaded = loadCommercials(context, treeUri)
+        cached = loaded
+        cachedForUri = treeUri
+        return loaded
+    }
+}
+
+fun loadCommercials(context: Context, treeUri: Uri): List<Song> {
+    return try {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
+        val adsDir = root.listFiles()
+            .firstOrNull { it.isDirectory && it.name == COMMERCIALS_FOLDER } ?: return emptyList()
+        parseSongDir(adsDir, defaultArtist = "Commercial")
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun parseSongDir(dir: DocumentFile, defaultArtist: String): List<Song> {
+    return dir.listFiles()
+        .filter { it.isFile && it.name?.endsWith(".mp3", ignoreCase = true) == true }
+        .mapNotNull { f ->
+            val name = f.name ?: return@mapNotNull null
+            val base = name.dropLast(4) // strip ".mp3"
+            val parts = base.split(" - ", limit = 2)
+            if (parts.size == 2) Song(f.uri, parts[0].trim(), parts[1].trim())
+            else Song(f.uri, defaultArtist, base.trim())
+        }
+}

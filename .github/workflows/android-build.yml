@@ -29,12 +29,40 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Use shared signing key (if the repo secrets are set)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/shared.jks"
+            echo "WJOL_KEYSTORE=$RUNNER_TEMP/shared.jks" >> "$GITHUB_ENV"
+            echo "Signing with the shared keystore - updates install over the top."
+          else
+            echo "::warning::KEYSTORE_B64 secret not set. This APK uses a throwaway debug key, so uninstall the old app before installing it."
+          fi
+
+      - name: Read version
+        id: ver
+        run: |
+          V=$(grep -m1 'versionName' app/build.gradle.kts | cut -d'"' -f2)
+          echo "name=$V" >> "$GITHUB_OUTPUT"
+          echo "Building 90s WJOL v$V"
+
       - name: Build debug APK
+        env:
+          WJOL_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          WJOL_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          WJOL_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/90sWJOL-v${{ steps.ver.outputs.name }}.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: 90sWJOL-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: 90sWJOL-v${{ steps.ver.outputs.name }}
+          path: dist/*.apk
           if-no-files-found: error

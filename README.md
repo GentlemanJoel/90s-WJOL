@@ -1,48 +1,41 @@
-# 90s WJOL - v1 (Alpine theme test build)
+# 90s WJOL - v2.0.0
 
 A 90s car-radio simulator. Press a station button, it joins a random song already
 "in progress" (random seek-in), plays to the end, then auto-advances to another
 random song from the same station. No song-skip control - only station presets
 and prev/next station, matching real radio.
 
-This v1 build has **one theme (Alpine)**: frequency + station name, with a
-scrolling "Artist - Song" marquee. The other 3 themes come after this core loop
-is confirmed to feel right.
+**New in v2.0.0:** it works in **Android Auto** and keeps playing in the
+background. See `HANDOFF.md` for the full change list.
 
-## 1. Get this code into a repo
-
-1. Create a new **private** GitHub repo (e.g. `90s-WJOL`).
-2. Upload everything in this zip to the repo root (so `app/`, `.github/`, `build.gradle.kts` etc. sit at the top level - not nested in an extra folder).
-3. Commit to the `main` branch.
-
-## 2. Build the APK (no Android Studio needed)
+## Build the APK (no Android Studio needed)
 
 Pushing to `main` triggers `.github/workflows/android-build.yml` automatically.
 
-1. Go to your repo's **Actions** tab.
-2. Wait for the "Build 90s WJOL APK" run to go green (couple minutes).
-3. Open the run → **Artifacts** → download `90sWJOL-debug-apk`.
-4. Unzip it - you'll have `app-debug.apk`.
+1. Go to the repo's **Actions** tab.
+2. Wait for the "Build 90s WJOL APK" run to go green (a few minutes).
+3. Open the run → **Artifacts** → download `90sWJOL-v2.0.0`.
+4. Unzip it - you'll have `90sWJOL-v2.0.0.apk`.
 
-If you'd rather trigger it manually without pushing: Actions tab → "Build 90s WJOL APK" → **Run workflow**.
+To trigger a build without pushing: Actions tab → "Build 90s WJOL APK" → **Run workflow**.
 
-## 3. Install on your phone
+### Signing
 
-1. Copy `app-debug.apk` to your phone (Google Drive, USB, email to yourself - whatever's easiest).
-2. Tap it. You may need to allow "install from this source" once.
-3. Open **90s WJOL**.
+If the repo has the shared keystore secrets (`KEYSTORE_B64`, `KEYSTORE_PASSWORD`,
+`KEY_ALIAS`, `KEY_PASSWORD` - same values as the other apps), every APK is signed
+with that key and installs over the previous one. Without them the build still
+works, but each APK gets a throwaway key and you must uninstall before updating.
 
-## 4. Get your songs onto the phone
+## Songs on the phone
 
-YTGrab's CSV batch output already matches the folder structure this app expects - no renaming needed.
+YTGrab's CSV batch output already matches the folder structure - no renaming needed.
 
-**Folder structure (exactly what YTGrab produces):**
 ```
-WJOL/
+<your song folder>/
+  Commercials/          (optional, flat folder of ads)
   1995/
     Country/
       Shania Twain - Any Man of Mine.mp3
-      ...
     Pop/
     Alternative Rock/
     Grunge/
@@ -52,69 +45,67 @@ WJOL/
     ...
 ```
 
-1. Copy your song folder (with the year subfolders) anywhere on your phone's storage - internal storage, SD card, wherever's convenient. Easiest path: plug phone into your PC via USB, drag the whole folder over in File Explorer.
-2. Open the app, tap **SETUP** (bottom-right corner).
-3. Tap **Choose Song Folder**, navigate to and select the folder itself (the one containing the year folders, not a year folder).
-4. Pick a year.
-5. Tap **Close**, then tap any station button.
+In the app: **SETUP** → **Choose Song Folder** → select the folder that contains
+the year folders. The app remembers the folder, year, and station.
 
-The app remembers your folder choice and year between launches.
+## Android Auto (new)
 
-## Station Continuity (new)
+The car screen shows Android Auto's own media player (Google doesn't let apps
+draw custom screens there), wired up as a radio:
 
-Each station now tracks its own timeline in the background, even while you're
-listening to a different one. Switch Country -> Pop -> back to Country and
-you'll land further into whatever Country "would have" played in the
-meantime - not a fresh random reroll. First time you ever tune a station
-(or switch years) it's a fresh random join, same as before.
+| In the car | What it does |
+|---|---|
+| **Stations** tab | 6 preset tiles - tap one to tune in |
+| **Year** tab | Switch every station to a different year |
+| Now playing | Song + artist, station line, faceplate artwork |
+| Skip back / skip forward (screen and steering wheel) | Station down / station up |
+| Play / pause | PWR on / off |
+| Static / Lo-Fi buttons | Turn each effect on or off |
+| Voice (if Google recognizes the app) | "Hey Google, play grunge on 90s WJOL" or "play 104.9 from 1994 on 90s WJOL" |
 
-## Landscape Only (new)
+There's no seek bar and no queue - it's the radio. The phone and the car always
+show the same station; change it on either one.
 
-The app is now locked to landscape - no portrait layout exists anymore.
-Rotate your phone sideways before opening it.
+Because the APK isn't from the Play Store, Android Auto only lists it after you
+turn on **Unknown sources** in Android Auto's developer settings (one-time; see
+the setup checklist).
 
-## Faceplates (new)
+## Power button (changed)
 
-Four themes, selectable in **SETUP**:
+PWR now pauses the player instead of muting it. It sounds the same: the station
+keeps "broadcasting" on the real clock while off, and turning it back on lands
+at the live position. Pausing from the car, unplugging the phone, or another
+app taking the audio all count as turning the radio off.
+
+## Station continuity
+
+Each station tracks its own timeline in the background, even while you're
+listening to a different one or the radio is off. Switch Country → Pop → back
+to Country and you land further into whatever Country "would have" played in
+the meantime. First time you tune a station (or switch years) it's a fresh
+random join.
+
+## Faceplates
+
+Four themes, selectable in **SETUP** (the car artwork follows the same theme):
 - **Alpine** - freq + station name + scrolling artist/song marquee
-- **Kenwood** - frequency number only, nothing else
+- **Kenwood** - frequency number only
 - **Panasonic** - freq + station name + live clock
 - **Econobox** - bare minimum, plain number, no accent styling
 
-## Commercials (new)
+## Commercials
 
-Drop a folder named **Commercials** at the top level of your song folder
-(next to the year folders, not inside one):
-```
-<your song folder>/
-  Commercials/
-    Some Ad - 30 Second Spot.mp3
-    Another Ad.mp3
-  1990/
-  1991/
-  ...
-```
-Same naming rules as songs (`Artist - Title.mp3`), but a plain filename with
-no " - " works fine too - it'll just show as "Commercial - <filename>".
+Put a folder named **Commercials** at the top level of your song folder (next to
+the year folders). Same naming rules as songs; a plain filename works too.
+Controlled in **SETUP**: frequency (0-50% chance after each song), max
+consecutive (1-3), and a separate volume.
 
-Controlled in **SETUP** under Commercials: frequency (0-50% chance after
-each song), max consecutive (1-3), and a separate volume from songs.
+## Audio effects
 
-## Audio Effects
+Both in **SETUP**, also toggleable from the car:
+- **Static Interference** - noise bursts layered on top of the song. Sliders for volume, frequency, and min/max burst duration.
+- **Lo-Fi Radio Tone** - bandpass, bit-crush, sample-hold and drive. Intensity slider.
 
-Both in **SETUP**, each with its own tunable sliders:
-- **Static Interference** - noise is now layered ON TOP of the song (not a crossfade swap), so you still hear the music underneath. Sliders for volume, frequency, and min/max burst duration.
-- **Lo-Fi Radio Tone** - bandpass filter + bit-crush. Intensity slider controls how strong the effect is, from barely-there to full crunch.
+## Landscape only
 
-Both default **on**. All changes take effect almost instantly (next audio buffer).
-
-This is the most technically fragile part of the app so far - real-time audio DSP wired into ExoPlayer's internals. If the build fails on this, paste the error and we'll adjust the specific API call.
-
-## What to actually test
-
-- Does the random seek-in feel convincing - like you're joining a song already playing?
-- Does switching stations feel instant/clean?
-- Does the scrolling artist/song marquee read okay on your screen?
-- Any station with no songs shows "NO SONGS FOUND FOR THIS STATION" - that's expected if a genre folder is empty or missing for that year.
-
-Report back anything that feels off and we'll iterate before building out the other 3 themes, commercials, and settings polish.
+The phone screen is locked to landscape.
