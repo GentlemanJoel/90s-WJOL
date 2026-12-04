@@ -1,11 +1,27 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.1.0** (versionCode 6) in this zip. RepoMate bumps the number again on push (2.0.2 shipped as 2.0.3), so what lands may be one tick higher.
+Set to **2.1.2** (versionCode 8) in this zip. RepoMate bumps the number again on push (2.0.2 shipped as 2.0.3), so what lands may be one tick higher.
 
 ## What changed in this version
 
-### Head Unit faceplate (new)
+### Setup screen, second pass (2.1.2)
+- **Faceplate list trimmed to the photo ones**, now named **Version 1** and **Version 2** so more can be added later. The four drawn faceplates (Alpine, Kenwood, Panasonic, Econobox) are **hidden, not deleted** - they stay in the code as the fallback if a picture ever fails to load, and `Theme.selectable` in `Library.kt` brings them back.
+- A theme saved before it stopped being offered now falls back to Version 1 instead of leaving the phone on a faceplate Setup can't show.
+- **Two columns instead of four.** A narrow 210dp strip on the left holds Song Folder, Year and Faceplate, stacked. Everything audio lives in one wide column on the right.
+- **Year is now a chip sized to the year**, not a full-width bar.
+- **Static, Lo-Fi and Commercials are stacked in that one wide column**, each with its own expand/collapse, and **all three start collapsed** - so the whole list is visible at a glance and you open the one you came for. Commercials gained a chevron to match the other two.
+- **Menus are branded.** Material's default dropdown is a white card with black text, which looked like a different app over the faceplate. The app now sets a dark color scheme, and the year and commercials menus use a shared `BrandedMenu` in the app's slate and green.
+
+### Head Unit 2 (2.1.1)
+A second photo faceplate using the same picture, with a stripped-back glass:
+- **Station and genre only** - no year, no artist, no song title, no scrolling line.
+- Those two lines are centred on the glass and sized up to use the room the removed lines freed (frequency at 0.46 of the glass height instead of 0.40).
+- The top-right window **always reads 90s WJOL**, on or off, instead of switching to the station name.
+- Its Android Auto art drops the year too; it still shows frequency, genre and 90s WJOL.
+- **Head Unit** (the original) is unchanged - both are listed in Setup and you can switch freely.
+
+### Head Unit faceplate (2.1.0)
 - A fifth faceplate, **Head Unit**, picked in Setup like the other four. Unlike the drawn themes it replaces the **whole phone screen** with a photo of a car stereo and puts the real controls on top of the pictured ones.
 - Mapping: the six pictured preset buttons are the six stations (the live one glows and shows its number), the two arrow buttons are station down/up, the round power button is PWR, and the **volume knob opens Setup** - the way a real head unit opens its menu. The green glass shows frequency, year, station name and a scrolling artist/song line. The blank plate above the presets shows the station name.
 - Radio off: the glass goes dark, the power ring and the whole unit dim.
@@ -39,7 +55,7 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | File | Role |
 |---|---|
 | `MainActivity.kt` | Phone UI, Setup, full-screen handling. Routes photo themes to `HeadUnit.kt`. |
-| `HeadUnit.kt` | **New.** Photo faceplate: hotspot fractions + the full-screen composable. |
+| `HeadUnit.kt` | Photo faceplates: hotspot fractions, the full-screen composable, and the per-variant glass rules (`GlassStyle`). |
 | `RadioEngine.kt` | The radio: stations, continuity, commercials, power, song loading. |
 | `RadioService.kt` | Android Auto / media session: browse tree, buttons, voice, artwork. |
 | `StationPlayer.kt` | Maps media buttons to radio controls; hides seek / queue. |
@@ -64,11 +80,11 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 4. Confirm YTGrab v2.2 downloads correctly; full 10-year batch.
 5. Re-encode the song library to 128 kbps (`Compress-Audio.ps1` delivered).
 6. Remaining theme polish.
-7. Future: 6-disc CD changer mode; an off-state picture for the Head Unit theme; more faceplate photos.
+7. Future: 6-disc CD changer mode; an off-state picture for the Head Unit themes; more faceplate photos.
 
 ## Known bugs / untested
-- 2.1.0 has not been through a GitHub Actions build yet. It was compile-checked offline against the Android 34 APIs, with the Compose UI checked against stand-in signatures - that catches type and syntax errors, not layout.
-- The Setup screen's "no scrolling" claim is from measurement, not from running it. If a column still scrolls on your phone, say which one and it can be trimmed further.
+- 2.1.2 has not been through a GitHub Actions build yet. It was compile-checked offline against the Android 34 APIs, with the Compose UI checked against stand-in signatures - that catches type and syntax errors, not layout.
+- The Setup screen was measured in a browser mock at 891x360dp: both columns fit with room to spare when the sections are collapsed. Opening all three audio sections at once will scroll, which is what collapsing is for.
 - The Head Unit hotspots were measured against this exact picture; a different picture needs the numbers re-measured.
 - Android Auto itself not yet confirmed tested in the Traverse.
 - If Static/Lo-Fi is toggled from the car while the phone's Setup screen is open, the phone's switch won't update until Setup is reopened.
@@ -81,6 +97,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - No song skip anywhere - only station presets and station up/down.
 - Android Auto shows Google's media player; a custom car screen would need the map-surface workaround (Route C) and is not planned. The app's only picture on the car screen is the square now-playing art.
 - Faceplate pictures carry no real manufacturer name, logo or wordmark.
+- Photo themes share one picture and differ only in what the glass shows (`GlassStyle` in `HeadUnit.kt`). Adding a third variant is a line in that function plus an enum entry.
 - Media IDs: `root`, `stations`, `years`, `station:<0-5>[@year]`, `year:<1990-1999>`, `setup`.
 - Debug build (`assembleDebug`) signed with the shared keystore via secrets `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keystore lives at `C:\Users\Joel\.androidkeys\shared-release.jks`, alias `shared`.
 - Sideloaded, so Android Auto needs **Developer settings → Unknown sources** on the phone.

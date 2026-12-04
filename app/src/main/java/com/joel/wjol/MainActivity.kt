@@ -80,16 +80,30 @@ class MainActivity : ComponentActivity() {
         engine = RadioEngine.get(this)
 
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val savedThemeName = prefs.getString(KEY_THEME, null) ?: Theme.ALPINE.name
+        val savedThemeName = savedTheme(this).name
 
         setContent {
-            WjolRadioApp(
-                engine = engine,
-                initialTheme = savedThemeName,
-                appVersion = appVersionName(),
-                onPickFolder = { pickFolder.launch(null) },
-                onThemeChanged = { t -> prefs.edit().putString(KEY_THEME, t).apply() }
-            )
+            // Menus and other Material popups take their colors from the theme.
+            // Without one they come up as white cards with black text, which is
+            // jarring over a dark faceplate - this makes them match the app.
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFF10B981),
+                    onPrimary = Color.Black,
+                    surface = Color(0xFF1E293B),
+                    onSurface = Color(0xFFF1F5F9),
+                    background = Color(0xFF0F172A),
+                    onBackground = Color(0xFFF1F5F9)
+                )
+            ) {
+                WjolRadioApp(
+                    engine = engine,
+                    initialTheme = savedThemeName,
+                    appVersion = appVersionName(),
+                    onPickFolder = { pickFolder.launch(null) },
+                    onThemeChanged = { t -> prefs.edit().putString(KEY_THEME, t).apply() }
+                )
+            }
         }
     }
 
@@ -150,7 +164,11 @@ fun WjolRadioApp(
     onThemeChanged: (String) -> Unit
 ) {
     var theme by rememberSaveable {
-        mutableStateOf(runCatching { Theme.valueOf(initialTheme) }.getOrDefault(Theme.ALPINE))
+        mutableStateOf(
+            runCatching { Theme.valueOf(initialTheme) }
+                .getOrDefault(Theme.DEFAULT)
+                .let { if (it.selectable) it else Theme.DEFAULT }
+        )
     }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var clockText by remember { mutableStateOf(currentTimeString()) }
@@ -191,6 +209,7 @@ fun WjolRadioApp(
     if (theme.isPhoto) {
         HeadUnitFaceplate(
             engine = engine,
+            theme = theme,
             stationIndex = stationIndex,
             year = year,
             currentSong = engine.currentSong,
@@ -414,7 +433,7 @@ fun Faceplate(
                 }
                 // HEADUNIT never reaches here (it draws its own full screen),
                 // but it shares Alpine's look if it ever does.
-                Theme.ALPINE, Theme.HEADUNIT -> {
+                Theme.ALPINE, Theme.HEADUNIT, Theme.HEADUNIT2 -> {
                     Column(
                         verticalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxSize()
@@ -547,11 +566,14 @@ fun SetupScreen(
     var staticFreq by remember { mutableStateOf(RadioEffects.staticFrequency) }
     var staticMinDur by remember { mutableStateOf(RadioEffects.staticMinDurationSec) }
     var staticMaxDur by remember { mutableStateOf(RadioEffects.staticMaxDurationSec) }
-    var staticExpanded by remember { mutableStateOf(true) }
+    // Sections start closed so the whole list is visible at a glance; open the
+    // one you came for.
+    var staticExpanded by remember { mutableStateOf(false) }
 
     var loFiFx by remember { mutableStateOf(RadioEffects.loFiEnabled) }
     var loFiIntensity by remember { mutableStateOf(RadioEffects.loFiIntensity) }
-    var loFiExpanded by remember { mutableStateOf(true) }
+    var loFiExpanded by remember { mutableStateOf(false) }
+    var commercialsExpanded by remember { mutableStateOf(false) }
 
     var commFreq by remember { mutableStateOf(RadioEffects.commercialFrequency) }
     var commMaxConsec by remember { mutableStateOf(RadioEffects.commercialMaxConsecutive) }
@@ -661,15 +683,15 @@ fun SetupScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // ---- Four-column body. Landscape has width to spare and height to
-            // save, so each group gets its own column and nothing scrolls. ----
+            // ---- Two columns: a narrow strip for the library and faceplate,
+            // and everything audio stacked down one wide column. ----
             Row(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
 
-                // ===== Column 1: Folder, Year, Faceplate =====
-                SectionPanel(modifier = Modifier.weight(1.2f).fillMaxHeight(), panel = panel) {
+                // ===== Column 1 (narrow): Folder, Year, Faceplate =====
+                SectionPanel(modifier = Modifier.width(210.dp).fillMaxHeight(), panel = panel) {
                     SectionHeader("Song Folder", muted)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -705,40 +727,31 @@ fun SetupScreen(
 
                     Spacer(Modifier.height(10.dp))
                     SectionHeader("Faceplate", muted)
-                    Theme.values().toList().chunked(3).forEach { rowThemes ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Theme.choices.forEach { t ->
+                        val selected = t == theme
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (selected) accent else Color(0xFF0F172A))
+                                .clickable { onThemeSelected(t) }
+                                .padding(vertical = 9.dp, horizontal = 10.dp)
                         ) {
-                            rowThemes.forEach { t ->
-                                val selected = t == theme
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selected) accent else Color(0xFF0F172A))
-                                        .clickable { onThemeSelected(t) }
-                                        .padding(vertical = 8.dp, horizontal = 2.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        t.label,
-                                        color = if (selected) Color.Black else text,
-                                        fontSize = 11.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            // keep the last row's chips the same width as the others
-                            repeat(3 - rowThemes.size) { Spacer(Modifier.weight(1f)) }
+                            Text(
+                                t.label,
+                                color = if (selected) Color.Black else text,
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
 
-                // ===== Column 2: Static Interference =====
-                SectionPanel(modifier = Modifier.weight(1.1f).fillMaxHeight(), panel = panel) {
+                // ===== Column 2 (wide): every audio section, stacked =====
+                SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
                     SubCard(
-                        title = "Static", text = text, accent = accent,
+                        title = "Static Interference", text = text, accent = accent,
                         expanded = staticExpanded, onExpandToggle = { staticExpanded = !staticExpanded },
                         checked = staticFx,
                         onCheckedChange = { v -> staticFx = v; RadioEffects.setStatic(context, v) }
@@ -773,12 +786,10 @@ fun SetupScreen(
                             )
                         }
                     }
-                }
 
-                // ===== Column 3: Lo-Fi =====
-                SectionPanel(modifier = Modifier.weight(0.8f).fillMaxHeight(), panel = panel) {
+                    Spacer(Modifier.height(10.dp))
                     SubCard(
-                        title = "Lo-Fi Tone", text = text, accent = accent,
+                        title = "Lo-Fi Radio Tone", text = text, accent = accent,
                         expanded = loFiExpanded, onExpandToggle = { loFiExpanded = !loFiExpanded },
                         checked = loFiFx,
                         onCheckedChange = { v -> loFiFx = v; RadioEffects.setLoFi(context, v) }
@@ -792,11 +803,13 @@ fun SetupScreen(
                             )
                         }
                     }
-                }
 
-                // ===== Column 4: Commercials =====
-                SectionPanel(modifier = Modifier.weight(1.1f).fillMaxHeight(), panel = panel) {
-                    SubCard(title = "Commercials", text = text, accent = accent) {
+                    Spacer(Modifier.height(10.dp))
+                    SubCard(
+                        title = "Commercials", text = text, accent = accent,
+                        expanded = commercialsExpanded,
+                        onExpandToggle = { commercialsExpanded = !commercialsExpanded }
+                    ) {
                     Text(
                         "From your song folder \\ Commercials",
                         color = muted, fontSize = 10.sp, maxLines = 1
@@ -826,19 +839,24 @@ fun SetupScreen(
                                 maxLines = 1
                             )
                         }
-                        DropdownMenu(
+                        BrandedMenu(
                             expanded = commercialPicker,
-                            onDismissRequest = { commercialPicker = false }
+                            onDismiss = { commercialPicker = false }
                         ) {
                             if (commercials.isEmpty()) {
                                 DropdownMenuItem(
-                                    text = { Text("No commercials found") },
+                                    text = { Text("No commercials found", color = muted, fontSize = 13.sp) },
                                     onClick = { commercialPicker = false }
                                 )
                             } else {
                                 commercials.forEach { song ->
                                     DropdownMenuItem(
-                                        text = { Text("${song.artist} - ${song.title}") },
+                                        text = {
+                                            Text(
+                                                "${song.artist} - ${song.title}",
+                                                color = text, fontSize = 13.sp, maxLines = 1
+                                            )
+                                        },
                                         onClick = { playCommercial(song) }
                                     )
                                 }
@@ -981,7 +999,10 @@ fun SubCard(
     }
 }
 
-/** Compact single-line year picker - replaces the old 2-row button grid. */
+/**
+ * Compact year picker. The button is only as wide as a year plus its arrow,
+ * rather than stretching across the column.
+ */
 @Composable
 fun YearDropdown(
     currentYear: String,
@@ -989,25 +1010,31 @@ fun YearDropdown(
     accent: Color, text: Color, muted: Color
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.fillMaxWidth()) {
+    Box {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
                 .clip(RoundedCornerShape(6.dp))
                 .background(Color(0xFF0F172A))
                 .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
                 .clickable { expanded = true }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(currentYear, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text("▼", color = muted, fontSize = 11.sp)
+            Text(currentYear, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("▼", color = muted, fontSize = 10.sp)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        BrandedMenu(expanded = expanded, onDismiss = { expanded = false }) {
             YEARS.forEach { y ->
                 DropdownMenuItem(
-                    text = { Text(y) },
+                    text = {
+                        Text(
+                            y,
+                            color = if (y == currentYear) accent else text,
+                            fontSize = 14.sp,
+                            fontWeight = if (y == currentYear) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
                     onClick = {
                         onYearSelected(y)
                         expanded = false
@@ -1016,6 +1043,26 @@ fun YearDropdown(
             }
         }
     }
+}
+
+/**
+ * A dropdown in the app's colors. Material's default menu is a white card with
+ * black text, which looks like a different app on top of a dark faceplate.
+ */
+@Composable
+fun BrandedMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier
+            .background(Color(0xFF1E293B))
+            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(6.dp)),
+        content = content
+    )
 }
 
 @Composable

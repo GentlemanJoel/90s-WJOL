@@ -48,7 +48,7 @@ object Artwork {
         val key = "$index|$year|${theme.name}|$isAd"
         synchronized(cache) { cache[key]?.let { return it } }
         val bytes = try {
-            if (theme.isPhoto) renderPhoto(context, station, index, year, isAd)
+            if (theme.isPhoto) renderPhoto(context, station, index, year, isAd, showYear = theme != Theme.HEADUNIT2)
             else render(station, index, year, theme, isAd)
         } catch (_: Throwable) {
             // A missing or unreadable picture should never stop playback.
@@ -119,7 +119,8 @@ object Artwork {
         station: Station,
         index: Int,
         year: String,
-        isAd: Boolean
+        isAd: Boolean,
+        showYear: Boolean
     ): ByteArray? {
         ensureParts(context)
         val stripBmp = strip ?: return null
@@ -158,10 +159,12 @@ object Artwork {
         fitText(paint, station.freq, inner * 0.62f, glass.height() * 0.40f)
         canvas.drawText(station.freq, glass.left + pad, glass.top + glass.height() * 0.40f, paint)
 
-        paint.textAlign = Paint.Align.RIGHT
-        paint.color = LCD_SOFT
-        paint.textSize = glass.height() * 0.16f
-        canvas.drawText(year, glass.right - pad, glass.top + glass.height() * 0.26f, paint)
+        if (showYear) {
+            paint.textAlign = Paint.Align.RIGHT
+            paint.color = LCD_SOFT
+            paint.textSize = glass.height() * 0.16f
+            canvas.drawText(year, glass.right - pad, glass.top + glass.height() * 0.26f, paint)
+        }
 
         paint.textAlign = Paint.Align.LEFT
         paint.color = LCD_BRIGHT
@@ -229,7 +232,7 @@ object Artwork {
                 fitText(paint, station.freq, maxTextWidth, 170f)
                 canvas.drawText(station.freq, cx, lcd.centerY() + paint.textSize * 0.36f, paint)
             }
-            Theme.ALPINE, Theme.PANASONIC, Theme.HEADUNIT -> {
+            Theme.ALPINE, Theme.PANASONIC, Theme.HEADUNIT, Theme.HEADUNIT2 -> {
                 paint.typeface = mono
                 paint.color = freqColor
                 fitText(paint, station.freq, maxTextWidth, 128f)

@@ -3,6 +3,7 @@ package com.joel.wjol
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -83,6 +84,22 @@ private val LCD_BRIGHT = Color(0xFF8CFF96)
 private val LCD_DIM = Color(0xFF50B95F)
 
 /**
+ * What each photo theme puts on the glass. Head Unit shows everything the radio
+ * knows; Head Unit 2 keeps only the station, the way a real set that had no
+ * RDS would, and leaves the brand sitting in the top-right window.
+ */
+private data class GlassStyle(
+    val showYear: Boolean,
+    val showTrack: Boolean,
+    val plateAlwaysBrand: Boolean
+)
+
+private fun glassStyleFor(theme: Theme): GlassStyle = when (theme) {
+    Theme.HEADUNIT2 -> GlassStyle(showYear = false, showTrack = false, plateAlwaysBrand = true)
+    else -> GlassStyle(showYear = true, showTrack = true, plateAlwaysBrand = false)
+}
+
+/**
  * Full-screen photo faceplate.
  *
  * The picture is 3:1 and the phone is about 2.17:1, so it is fitted to the
@@ -93,6 +110,7 @@ private val LCD_DIM = Color(0xFF50B95F)
 @Composable
 fun HeadUnitFaceplate(
     engine: RadioEngine,
+    theme: Theme,
     stationIndex: Int,
     year: String,
     currentSong: Song?,
@@ -102,6 +120,7 @@ fun HeadUnitFaceplate(
     isPoweredOn: Boolean,
     onOpenSetup: () -> Unit
 ) {
+    val style = glassStyleFor(theme)
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -157,40 +176,65 @@ fun HeadUnitFaceplate(
                 modifier = spot(HeadUnitArt.LCD).padding(
                     horizontal = lcdH * 0.10f,
                     vertical = lcdH * 0.07f
-                )
+                ),
+                verticalArrangement =
+                    if (style.showTrack) Arrangement.Top else Arrangement.Center
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                if (style.showTrack) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = STATIONS[stationIndex].freq,
+                            color = LCD_BRIGHT,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = with(density) { (lcdH * 0.40f).toSp() },
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.TopStart)
+                        )
+                        if (style.showYear) {
+                            Text(
+                                text = year,
+                                color = LCD_DIM,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = with(density) { (lcdH * 0.17f).toSp() },
+                                maxLines = 1,
+                                modifier = Modifier.align(Alignment.TopEnd)
+                            )
+                        }
+                    }
+                    Text(
+                        text = STATIONS[stationIndex].name.uppercase(),
+                        color = LCD_BRIGHT,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = with(density) { (lcdH * 0.19f).toSp() },
+                        maxLines = 1
+                    )
+                    MarqueeLine(
+                        text = headUnitStatus(hasFolder, loading, currentSong, isCommercial),
+                        color = LCD_DIM,
+                        fontSize = with(density) { (lcdH * 0.16f).toSp() }
+                    )
+                } else {
+                    // Station only, centred on the glass and sized up to use the
+                    // room the year and track line used to take.
                     Text(
                         text = STATIONS[stationIndex].freq,
                         color = LCD_BRIGHT,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = with(density) { (lcdH * 0.40f).toSp() },
-                        maxLines = 1,
-                        modifier = Modifier.align(Alignment.TopStart)
+                        fontSize = with(density) { (lcdH * 0.46f).toSp() },
+                        maxLines = 1
                     )
                     Text(
-                        text = year,
-                        color = LCD_DIM,
+                        text = STATIONS[stationIndex].name.uppercase(),
+                        color = LCD_BRIGHT,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = with(density) { (lcdH * 0.17f).toSp() },
-                        maxLines = 1,
-                        modifier = Modifier.align(Alignment.TopEnd)
+                        fontWeight = FontWeight.Bold,
+                        fontSize = with(density) { (lcdH * 0.22f).toSp() },
+                        maxLines = 1
                     )
                 }
-                Text(
-                    text = STATIONS[stationIndex].name.uppercase(),
-                    color = LCD_BRIGHT,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = with(density) { (lcdH * 0.19f).toSp() },
-                    maxLines = 1
-                )
-                MarqueeLine(
-                    text = headUnitStatus(hasFolder, loading, currentSong, isCommercial),
-                    color = LCD_DIM,
-                    fontSize = with(density) { (lcdH * 0.16f).toSp() }
-                )
             }
         }
 
@@ -225,7 +269,8 @@ fun HeadUnitFaceplate(
         // ---- Station badge on the blank plate ----
         Box(spot(HeadUnitArt.PLATE), contentAlignment = Alignment.Center) {
             Text(
-                text = if (isPoweredOn) STATIONS[stationIndex].name.uppercase() else "90s WJOL",
+                text = if (style.plateAlwaysBrand || !isPoweredOn) "90s WJOL"
+                       else STATIONS[stationIndex].name.uppercase(),
                 color = if (isPoweredOn) LCD_DIM else Color(0xFF3E4745),
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,

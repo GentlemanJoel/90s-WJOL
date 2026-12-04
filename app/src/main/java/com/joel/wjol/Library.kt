@@ -32,10 +32,30 @@ enum class Theme(val label: String, val settingsLabel: String) {
      * phone screen with the head unit picture and puts the real controls on top
      * of the pictured buttons (see HeadUnit.kt). Press the volume knob for Setup.
      */
-    HEADUNIT("Head Unit", "SETUP");
+    HEADUNIT("Version 1", "SETUP"),
+
+    /**
+     * Same picture, stripped-back glass: station and genre only - no year, no
+     * artist or song - and the plate always reads 90s WJOL.
+     */
+    HEADUNIT2("Version 2", "SETUP");
 
     /** True for themes drawn as a full-screen picture rather than the standard layout. */
-    val isPhoto: Boolean get() = this == HEADUNIT
+    val isPhoto: Boolean get() = this == HEADUNIT || this == HEADUNIT2
+
+    /**
+     * Only the photo faceplates are offered in Setup now. The four drawn ones
+     * stay in the code as the fallback if a picture ever fails to load, and so
+     * they can be brought back by flipping this.
+     */
+    val selectable: Boolean get() = isPhoto
+
+    companion object {
+        val DEFAULT = HEADUNIT
+
+        /** Selectable themes, in the order Setup lists them. */
+        val choices: List<Theme> get() = values().filter { it.selectable }
+    }
 }
 
 const val PREFS = "wjol_prefs"
@@ -50,7 +70,9 @@ data class Song(val uri: Uri, val artist: String, val title: String)
 
 fun savedTheme(context: Context): Theme {
     val name = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_THEME, null)
-    return Theme.values().firstOrNull { it.name == name } ?: Theme.ALPINE
+    // A theme saved before it stopped being offered falls back to the default,
+    // rather than leaving the phone on a faceplate Setup can no longer show.
+    return Theme.values().firstOrNull { it.name == name && it.selectable } ?: Theme.DEFAULT
 }
 
 // ---------------------------------------------------------------------------
