@@ -25,7 +25,17 @@ enum class Theme(val label: String, val settingsLabel: String) {
     ALPINE("Alpine", "SETUP"),
     KENWOOD("Kenwood", "FUNC"),
     PANASONIC("Panasonic", "MENU"),
-    ECONOBOX("Econobox", "•")
+    ECONOBOX("Econobox", "•"),
+
+    /**
+     * Photo faceplate. Unlike the four drawn themes, this one replaces the whole
+     * phone screen with the head unit picture and puts the real controls on top
+     * of the pictured buttons (see HeadUnit.kt). Press the volume knob for Setup.
+     */
+    HEADUNIT("Head Unit", "SETUP");
+
+    /** True for themes drawn as a full-screen picture rather than the standard layout. */
+    val isPhoto: Boolean get() = this == HEADUNIT
 }
 
 const val PREFS = "wjol_prefs"

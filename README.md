@@ -1,12 +1,13 @@
-# 90s WJOL - v2.0.0
+# 90s WJOL - v2.1.0
 
 A 90s car-radio simulator. Press a station button, it joins a random song already
 "in progress" (random seek-in), plays to the end, then auto-advances to another
 random song from the same station. No song-skip control - only station presets
 and prev/next station, matching real radio.
 
-**New in v2.0.0:** it works in **Android Auto** and keeps playing in the
-background. See `HANDOFF.md` for the full change list.
+**New in v2.1.0:** a photo **Head Unit** faceplate that fills the whole screen,
+a Setup screen that no longer scrolls, and full-screen (no status bar).
+See `HANDOFF.md` for the full change list.
 
 ## Build the APK (no Android Studio needed)
 
@@ -14,8 +15,8 @@ Pushing to `main` triggers `.github/workflows/android-build.yml` automatically.
 
 1. Go to the repo's **Actions** tab.
 2. Wait for the "Build 90s WJOL APK" run to go green (a few minutes).
-3. Open the run → **Artifacts** → download `90sWJOL-v2.0.0`.
-4. Unzip it - you'll have `90sWJOL-v2.0.0.apk`.
+3. Open the run → **Artifacts** → download `90sWJOL-v2.1.0`.
+4. Unzip it - you'll have `90sWJOL-v2.1.0.apk`.
 
 To trigger a build without pushing: Actions tab → "Build 90s WJOL APK" → **Run workflow**.
 
@@ -87,7 +88,13 @@ random join.
 
 ## Faceplates
 
-Four themes, selectable in **SETUP** (the car artwork follows the same theme):
+Five themes, selectable in **SETUP** (the car artwork follows the same theme):
+
+- **Head Unit** - a photo of a car stereo filling the screen, with the real
+  controls sitting on the pictured ones. The six pictured preset buttons are the
+  six stations, the arrows change station, the round button is power, and
+  **pressing the volume knob opens Setup**.
+
 - **Alpine** - freq + station name + scrolling artist/song marquee
 - **Kenwood** - frequency number only
 - **Panasonic** - freq + station name + live clock
@@ -106,6 +113,7 @@ Both in **SETUP**, also toggleable from the car:
 - **Static Interference** - noise bursts layered on top of the song. Sliders for volume, frequency, and min/max burst duration.
 - **Lo-Fi Radio Tone** - bandpass, bit-crush, sample-hold and drive. Intensity slider.
 
-## Landscape only
+## Landscape and full screen
 
-The phone screen is locked to landscape.
+The phone screen is locked to landscape, and the status and navigation bars are
+hidden. Swipe in from an edge to see them briefly.

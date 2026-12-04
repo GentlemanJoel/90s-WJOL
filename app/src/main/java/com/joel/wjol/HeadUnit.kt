@@ -1,0 +1,267 @@
+package com.joel.wjol
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+// ---------------------------------------------------------------------------
+// The photo faceplate.
+//
+// One picture of a head unit fills the screen, and the app's real controls are
+// invisible boxes sitting exactly on top of the pictured ones. Every position
+// below is a FRACTION of the source picture, so the same numbers work at any
+// screen size - and swapping in a differently-sized picture of the same unit
+// only means editing these numbers, nothing else.
+//
+// Measured against headunit_on.png (2172 x 724).
+// ---------------------------------------------------------------------------
+object HeadUnitArt {
+
+    const val IMG_W = 2172f
+    const val IMG_H = 724f
+
+    /** Fractional rectangle within the picture. */
+    data class Spot(val l: Float, val t: Float, val r: Float, val b: Float) {
+        val w: Float get() = r - l
+        val h: Float get() = b - t
+    }
+
+    private fun spot(l: Float, t: Float, r: Float, b: Float) =
+        Spot(l / IMG_W, t / IMG_H, r / IMG_W, b / IMG_H)
+
+    /** The green glass. Everything the radio "displays" is drawn in here. */
+    val LCD = spot(452f, 262f, 1140f, 512f)
+
+    /** Six preset buttons, top row then bottom row - same order as STATIONS. */
+    val PRESETS = listOf(
+        spot(1185f, 262f, 1305f, 385f),
+        spot(1337f, 262f, 1457f, 385f),
+        spot(1490f, 262f, 1610f, 385f),
+        spot(1185f, 408f, 1305f, 530f),
+        spot(1337f, 408f, 1457f, 530f),
+        spot(1490f, 408f, 1610f, 530f),
+    )
+
+    val PREV = spot(1655f, 262f, 1890f, 385f)
+    val NEXT = spot(1655f, 408f, 1890f, 530f)
+    val POWER = spot(1880f, 272f, 2095f, 490f)
+
+    /** Volume knob - pressing it opens Setup, the way a real head unit opens its menu. */
+    val KNOB = spot(222f, 302f, 448f, 528f)
+
+    /** The blank plate above the presets, used for the station name badge. */
+    val PLATE = spot(1723f, 134f, 2035f, 203f)
+
+    /** The metal unit itself, dimmed as a whole when the radio is off. */
+    val UNIT = spot(60f, 60f, 2112f, 664f)
+}
+
+private val LCD_BRIGHT = Color(0xFF8CFF96)
+private val LCD_DIM = Color(0xFF50B95F)
+
+/**
+ * Full-screen photo faceplate.
+ *
+ * The picture is 3:1 and the phone is about 2.17:1, so it is fitted to the
+ * screen's width and the leftover strips above and below are filled by
+ * stretching the picture's own vinyl edges - which makes the seam invisible
+ * instead of leaving black bars.
+ */
+@Composable
+fun HeadUnitFaceplate(
+    engine: RadioEngine,
+    stationIndex: Int,
+    year: String,
+    currentSong: Song?,
+    isCommercial: Boolean,
+    hasFolder: Boolean,
+    loading: Boolean,
+    isPoweredOn: Boolean,
+    onOpenSetup: () -> Unit
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF15171A))
+    ) {
+        // Fit to width: the picture keeps its shape and no control is cropped.
+        val drawnW: Dp = maxWidth
+        val drawnH: Dp = maxWidth * (HeadUnitArt.IMG_H / HeadUnitArt.IMG_W)
+        val top: Dp = (maxHeight - drawnH) / 2
+
+        // Stretched vinyl above and below, then the picture itself over the seams.
+        if (top > 0.dp) {
+            VinylEdge(Modifier.fillMaxWidth().size(maxWidth, top + 2.dp), topEdge = true)
+            VinylEdge(
+                Modifier
+                    .offset(y = top + drawnH - 2.dp)
+                    .size(maxWidth, maxHeight - top - drawnH + 2.dp),
+                topEdge = false
+            )
+        }
+
+        Image(
+            painter = painterResource(R.drawable.headunit_on),
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.offset(y = top).size(drawnW, drawnH)
+        )
+
+        fun spot(s: HeadUnitArt.Spot): Modifier = Modifier
+            .offset(x = drawnW * s.l, y = top + drawnH * s.t)
+            .size(drawnW * s.w, drawnH * s.h)
+
+        // ---- Off: darken the unit, kill the display, dim the power ring ----
+        if (!isPoweredOn) {
+            Box(spot(HeadUnitArt.UNIT).background(Color.Black.copy(alpha = 0.38f)))
+            Box(
+                spot(HeadUnitArt.LCD)
+                    .clip(RoundedCornerShape(drawnH * 0.012f))
+                    .background(Color.Black.copy(alpha = 0.72f))
+            )
+            Box(
+                spot(HeadUnitArt.POWER)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+            )
+        }
+
+        // ---- The display ----
+        if (isPoweredOn) {
+            val density = LocalDensity.current
+            val lcdH = drawnH * HeadUnitArt.LCD.h
+            Column(
+                modifier = spot(HeadUnitArt.LCD).padding(
+                    horizontal = lcdH * 0.10f,
+                    vertical = lcdH * 0.07f
+                )
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = STATIONS[stationIndex].freq,
+                        color = LCD_BRIGHT,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = with(density) { (lcdH * 0.40f).toSp() },
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.TopStart)
+                    )
+                    Text(
+                        text = year,
+                        color = LCD_DIM,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = with(density) { (lcdH * 0.17f).toSp() },
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    )
+                }
+                Text(
+                    text = STATIONS[stationIndex].name.uppercase(),
+                    color = LCD_BRIGHT,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = with(density) { (lcdH * 0.19f).toSp() },
+                    maxLines = 1
+                )
+                MarqueeLine(
+                    text = headUnitStatus(hasFolder, loading, currentSong, isCommercial),
+                    color = LCD_DIM,
+                    fontSize = with(density) { (lcdH * 0.16f).toSp() }
+                )
+            }
+        }
+
+        // ---- Preset buttons: glow + number on the lit one ----
+        HeadUnitArt.PRESETS.forEachIndexed { i, s ->
+            val lit = isPoweredOn && i == stationIndex
+            Box(
+                modifier = spot(s)
+                    .clip(RoundedCornerShape(drawnH * 0.022f))
+                    .background(
+                        if (lit) Color(0xFF46FF78).copy(alpha = 0.32f) else Color.Transparent
+                    )
+                    .clickable { engine.selectStation(i) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = (i + 1).toString(),
+                    color = if (lit) LCD_BRIGHT else Color(0xFF9BA5A5),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = with(LocalDensity.current) { (drawnH * s.h * 0.40f).toSp() }
+                )
+            }
+        }
+
+        // ---- Station up / down, power, and the knob that opens Setup ----
+        Box(spot(HeadUnitArt.PREV).clickable { engine.stepStation(-1) })
+        Box(spot(HeadUnitArt.NEXT).clickable { engine.stepStation(1) })
+        Box(spot(HeadUnitArt.POWER).clip(CircleShape).clickable { engine.togglePower() })
+        Box(spot(HeadUnitArt.KNOB).clip(CircleShape).clickable { onOpenSetup() })
+
+        // ---- Station badge on the blank plate ----
+        Box(spot(HeadUnitArt.PLATE), contentAlignment = Alignment.Center) {
+            Text(
+                text = if (isPoweredOn) STATIONS[stationIndex].name.uppercase() else "90s WJOL",
+                color = if (isPoweredOn) LCD_DIM else Color(0xFF3E4745),
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = with(LocalDensity.current) {
+                    (drawnH * HeadUnitArt.PLATE.h * 0.46f).toSp()
+                },
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * A slice of the picture's own vinyl, stretched to cover the strip above or
+ * below the fitted picture so the dashboard appears to run off the screen.
+ */
+@Composable
+private fun VinylEdge(modifier: Modifier, topEdge: Boolean) {
+    Image(
+        painter = painterResource(
+            if (topEdge) R.drawable.headunit_edge_top else R.drawable.headunit_edge_bottom
+        ),
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        modifier = modifier
+    )
+}
+
+private fun headUnitStatus(
+    hasFolder: Boolean,
+    loading: Boolean,
+    song: Song?,
+    isCommercial: Boolean
+): String = when {
+    !hasFolder -> "NO FOLDER - PRESS THE KNOB FOR SETUP"
+    loading -> "TUNING..."
+    isCommercial -> "ADVERTISEMENT"
+    else -> song?.let { "${it.artist} - ${it.title}" } ?: "NO SONGS FOR THIS STATION"
+}

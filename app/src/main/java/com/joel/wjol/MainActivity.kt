@@ -28,6 +28,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -68,6 +71,12 @@ class MainActivity : ComponentActivity() {
         // Keep the screen on while the "radio" is up - it lives on a car dash.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        // Full screen: no status or navigation bar. A radio faceplate shouldn't
+        // have a phone's clock and battery sitting on top of it, and hiding them
+        // gives the Setup screen back about 48dp of height. Swiping from an edge
+        // still brings the bars back temporarily.
+        goFullScreen()
+
         engine = RadioEngine.get(this)
 
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -97,6 +106,21 @@ class MainActivity : ComponentActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         super.onStop()
+    }
+
+    /** The bars come back after some gestures, so re-hide them when focus returns. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goFullScreen()
+    }
+
+    private fun goFullScreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -161,6 +185,22 @@ fun WjolRadioApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+
+    // The photo themes replace the whole screen - picture plus real controls
+    // sitting on the pictured buttons. The drawn themes keep the layout below.
+    if (theme.isPhoto) {
+        HeadUnitFaceplate(
+            engine = engine,
+            stationIndex = stationIndex,
+            year = year,
+            currentSong = engine.currentSong,
+            isCommercial = engine.isCommercial,
+            hasFolder = treeUri != null,
+            loading = loading,
+            isPoweredOn = isPoweredOn,
+            onOpenSetup = { showSetup = true }
+        )
+    } else {
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -271,9 +311,11 @@ fun WjolRadioApp(
             }
         }
     }
+    } // end drawn-theme layout
 
     if (showSetup) {
         SetupScreen(
+            engine = engine,
             currentYear = year,
             hasFolder = treeUri != null,
             treeUri = treeUri,
@@ -370,7 +412,9 @@ fun Faceplate(
                         Text(text = "YEAR $year", color = muted, fontSize = 12.sp)
                     }
                 }
-                Theme.ALPINE -> {
+                // HEADUNIT never reaches here (it draws its own full screen),
+                // but it shares Alpine's look if it ever does.
+                Theme.ALPINE, Theme.HEADUNIT -> {
                     Column(
                         verticalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxSize()
@@ -460,11 +504,15 @@ fun FaceplateButton(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MarqueeLine(text: String, color: Color) {
+fun MarqueeLine(
+    text: String,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit = 16.sp
+) {
     Text(
         text = text,
         color = color,
-        fontSize = 16.sp,
+        fontSize = fontSize,
         maxLines = 1,
         softWrap = false,
         modifier = Modifier
@@ -480,6 +528,7 @@ fun MarqueeLine(text: String, color: Color) {
 // ---------------------------------------------------------------------------
 @Composable
 fun SetupScreen(
+    engine: RadioEngine,
     currentYear: String,
     hasFolder: Boolean,
     treeUri: android.net.Uri?,
@@ -508,14 +557,25 @@ fun SetupScreen(
     var commMaxConsec by remember { mutableStateOf(RadioEffects.commercialMaxConsecutive) }
     var commVolume by remember { mutableStateOf(RadioEffects.commercialVolume) }
 
-    // ---- Commercial preview player - separate one-off ExoPlayer, nothing to
-    // do with the radio engine, so auditioning an ad never touches playback. ----
+    // ---- Commercial preview player - separate one-off ExoPlayer so auditioning
+    // an ad doesn't fight the radio engine's own ExoPlayer instance. While one
+    // plays, the radio itself is paused (not just ducked) so only the ad is
+    // audible; it resumes afterward only if it was actually on before. ----
     val previewPlayer = remember {
         androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
     }
     var previewPlaying by remember { mutableStateOf(false) }
     var previewLoading by remember { mutableStateOf(false) }
+    var playingCommercial by remember { mutableStateOf<Song?>(null) }
+    var radioWasOnBeforePreview by remember { mutableStateOf(false) }
+    var commercialPicker by remember { mutableStateOf(false) }
+    var commercials by remember { mutableStateOf<List<Song>>(emptyList()) }
     val previewScope = rememberCoroutineScope()
+
+    fun resumeRadioIfNeeded() {
+        if (radioWasOnBeforePreview) engine.powerOn()
+        radioWasOnBeforePreview = false
+    }
 
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
@@ -523,32 +583,46 @@ fun SetupScreen(
                 previewPlaying = isPlaying
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) previewPlaying = false
+                if (state == Player.STATE_ENDED) {
+                    previewPlaying = false
+                    playingCommercial = null
+                    resumeRadioIfNeeded()
+                }
             }
         }
         previewPlayer.addListener(listener)
         onDispose {
             previewPlayer.removeListener(listener)
             previewPlayer.release()
+            resumeRadioIfNeeded()
         }
     }
 
-    fun playRandomCommercial() {
+    fun openCommercialPicker() {
         val uri = treeUri ?: return
         previewLoading = true
         previewScope.launch {
-            val ads = withContext(Dispatchers.IO) { CommercialCache.load(context, uri) }
+            commercials = withContext(Dispatchers.IO) { CommercialCache.load(context, uri) }
             previewLoading = false
-            val pick = ads.randomOrNull() ?: return@launch
-            previewPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(pick.uri))
-            previewPlayer.prepare()
-            previewPlayer.play()
+            commercialPicker = true
         }
+    }
+
+    fun playCommercial(song: Song) {
+        commercialPicker = false
+        radioWasOnBeforePreview = engine.isPoweredOn
+        engine.powerOff()
+        playingCommercial = song
+        previewPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(song.uri))
+        previewPlayer.prepare()
+        previewPlayer.play()
     }
 
     fun stopPreview() {
         previewPlayer.stop()
         previewPlaying = false
+        playingCommercial = null
+        resumeRadioIfNeeded()
     }
 
     Box(
@@ -585,16 +659,17 @@ fun SetupScreen(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // ---- Three-column body ----
+            // ---- Four-column body. Landscape has width to spare and height to
+            // save, so each group gets its own column and nothing scrolls. ----
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
 
                 // ===== Column 1: Folder, Year, Faceplate =====
-                SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
+                SectionPanel(modifier = Modifier.weight(1.2f).fillMaxHeight(), panel = panel) {
                     SectionHeader("Song Folder", muted)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -620,7 +695,7 @@ fun SetupScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(10.dp))
                     SectionHeader("Year", muted)
                     YearDropdown(
                         currentYear = currentYear,
@@ -628,48 +703,47 @@ fun SetupScreen(
                         accent = accent, text = text, muted = muted
                     )
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(10.dp))
                     SectionHeader("Faceplate", muted)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Theme.values().forEach { t ->
-                            val selected = t == theme
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (selected) accent else Color(0xFF0F172A))
-                                    .clickable { onThemeSelected(t) }
-                                    .padding(vertical = 10.dp, horizontal = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    t.label,
-                                    color = if (selected) Color.Black else text,
-                                    fontSize = 11.sp,
-                                    maxLines = 1
-                                )
+                    Theme.values().toList().chunked(3).forEach { rowThemes ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowThemes.forEach { t ->
+                                val selected = t == theme
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (selected) accent else Color(0xFF0F172A))
+                                        .clickable { onThemeSelected(t) }
+                                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        t.label,
+                                        color = if (selected) Color.Black else text,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
                             }
+                            // keep the last row's chips the same width as the others
+                            repeat(3 - rowThemes.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
 
                 // ===== Column 2: Static Interference =====
-                SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
+                SectionPanel(modifier = Modifier.weight(1.1f).fillMaxHeight(), panel = panel) {
                     SubCard(
-                        title = "Static Interference", text = text, accent = accent,
-                        expanded = staticExpanded, onExpandToggle = { staticExpanded = !staticExpanded }
+                        title = "Static", text = text, accent = accent,
+                        expanded = staticExpanded, onExpandToggle = { staticExpanded = !staticExpanded },
+                        checked = staticFx,
+                        onCheckedChange = { v -> staticFx = v; RadioEffects.setStatic(context, v) }
                     ) {
-                        FxToggleRow(
-                            label = "Enabled",
-                            checked = staticFx,
-                            onCheckedChange = { v -> staticFx = v; RadioEffects.setStatic(context, v) },
-                            text = text, accent = accent
-                        )
                         if (staticFx) {
-                            Spacer(Modifier.height(4.dp))
                             LabeledSlider(
                                 label = "Volume", value = staticVolume, valueRange = 0f..1f,
                                 valueText = "${(staticVolume * 100).toInt()}%",
@@ -682,23 +756,18 @@ fun SetupScreen(
                                 onValueChange = { v -> staticFreq = v; RadioEffects.setStaticFrequency(context, v) },
                                 accent = accent, text = text, muted = muted
                             )
-                            LabeledSlider(
-                                label = "Min Duration", value = staticMinDur, valueRange = 0.1f..60f,
-                                valueText = durationLabel(staticMinDur),
-                                onValueChange = { v ->
-                                    staticMinDur = v
-                                    if (staticMaxDur < v) { staticMaxDur = v; RadioEffects.setStaticMaxDuration(context, v) }
-                                    RadioEffects.setStaticMinDuration(context, v)
-                                },
-                                accent = accent, text = text, muted = muted
-                            )
-                            LabeledSlider(
-                                label = "Max Duration", value = staticMaxDur, valueRange = 0.1f..60f,
-                                valueText = durationLabel(staticMaxDur),
-                                onValueChange = { v ->
-                                    staticMaxDur = v
-                                    if (staticMinDur > v) { staticMinDur = v; RadioEffects.setStaticMinDuration(context, v) }
-                                    RadioEffects.setStaticMaxDuration(context, v)
+                            // One range slider instead of two sliders - min can no
+                            // longer cross max, so the old clamping is gone too.
+                            LabeledRangeSlider(
+                                label = "Burst Length",
+                                value = staticMinDur..staticMaxDur,
+                                valueRange = 0.1f..60f,
+                                valueText = "${durationLabel(staticMinDur)} - ${durationLabel(staticMaxDur)}",
+                                onValueChange = { r ->
+                                    staticMinDur = r.start
+                                    staticMaxDur = r.endInclusive
+                                    RadioEffects.setStaticMinDuration(context, r.start)
+                                    RadioEffects.setStaticMaxDuration(context, r.endInclusive)
                                 },
                                 accent = accent, text = text, muted = muted
                             )
@@ -706,21 +775,15 @@ fun SetupScreen(
                     }
                 }
 
-                // ===== Column 3: Lo-Fi + Commercials =====
-                SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
-                    SectionHeader("Lo-Fi & Commercials", muted)
+                // ===== Column 3: Lo-Fi =====
+                SectionPanel(modifier = Modifier.weight(0.8f).fillMaxHeight(), panel = panel) {
                     SubCard(
-                        title = "Lo-Fi Radio Tone", text = text, accent = accent,
-                        expanded = loFiExpanded, onExpandToggle = { loFiExpanded = !loFiExpanded }
+                        title = "Lo-Fi Tone", text = text, accent = accent,
+                        expanded = loFiExpanded, onExpandToggle = { loFiExpanded = !loFiExpanded },
+                        checked = loFiFx,
+                        onCheckedChange = { v -> loFiFx = v; RadioEffects.setLoFi(context, v) }
                     ) {
-                        FxToggleRow(
-                            label = "Enabled",
-                            checked = loFiFx,
-                            onCheckedChange = { v -> loFiFx = v; RadioEffects.setLoFi(context, v) },
-                            text = text, accent = accent
-                        )
                         if (loFiFx) {
-                            Spacer(Modifier.height(4.dp))
                             LabeledSlider(
                                 label = "Intensity", value = loFiIntensity, valueRange = 0f..1f,
                                 valueText = "${(loFiIntensity * 100).toInt()}%",
@@ -729,34 +792,58 @@ fun SetupScreen(
                             )
                         }
                     }
+                }
 
-                    Spacer(Modifier.height(14.dp))
+                // ===== Column 4: Commercials =====
+                SectionPanel(modifier = Modifier.weight(1.1f).fillMaxHeight(), panel = panel) {
                     SubCard(title = "Commercials", text = text, accent = accent) {
                     Text(
-                        "Reads from a \"Commercials\" folder at the top level of your song folder.",
-                        color = muted, fontSize = 11.sp
+                        "From your song folder \\ Commercials",
+                        color = muted, fontSize = 10.sp, maxLines = 1
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (hasFolder) accent else Color(0xFF1E293B))
-                            .clickable(enabled = hasFolder) {
-                                if (previewPlaying) stopPreview() else playRandomCommercial()
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (hasFolder) accent else Color(0xFF1E293B))
+                                .clickable(enabled = hasFolder) {
+                                    if (playingCommercial != null) stopPreview() else openCommercialPicker()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                when {
+                                    previewLoading -> "Loading…"
+                                    playingCommercial != null ->
+                                        "■ Stop (${playingCommercial?.artist} - ${playingCommercial?.title})"
+                                    else -> "▶ Preview a commercial"
+                                },
+                                color = if (hasFolder) Color.Black else muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = commercialPicker,
+                            onDismissRequest = { commercialPicker = false }
+                        ) {
+                            if (commercials.isEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("No commercials found") },
+                                    onClick = { commercialPicker = false }
+                                )
+                            } else {
+                                commercials.forEach { song ->
+                                    DropdownMenuItem(
+                                        text = { Text("${song.artist} - ${song.title}") },
+                                        onClick = { playCommercial(song) }
+                                    )
+                                }
                             }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            when {
-                                previewLoading -> "Loading…"
-                                previewPlaying -> "■ Stop"
-                                else -> "▶ Preview a commercial"
-                            },
-                            color = if (hasFolder) Color.Black else muted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
                     LabeledSlider(
@@ -765,26 +852,32 @@ fun SetupScreen(
                         onValueChange = { v -> commFreq = v; RadioEffects.setCommercialFrequency(context, v) },
                         accent = accent, text = text, muted = muted
                     )
-                    Text("Max Consecutive", color = text, fontSize = 13.sp)
+                    // Label and the 1/2/3 choices share one row instead of stacking.
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        (1..3).forEach { n ->
-                            val selected = n == commMaxConsec
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (selected) accent else Color(0xFF1E293B))
-                                    .clickable {
-                                        commMaxConsec = n
-                                        RadioEffects.setCommercialMaxConsecutive(context, n)
-                                    }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(n.toString(), color = if (selected) Color.Black else text, fontSize = 13.sp)
+                        Text(
+                            "Max in a row",
+                            color = text, fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            (1..3).forEach { n ->
+                                val selected = n == commMaxConsec
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp, 28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (selected) accent else Color(0xFF1E293B))
+                                        .clickable {
+                                            commMaxConsec = n
+                                            RadioEffects.setCommercialMaxConsecutive(context, n)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(n.toString(), color = if (selected) Color.Black else text, fontSize = 13.sp)
+                                }
                             }
                         }
                     }
@@ -811,18 +904,19 @@ fun SectionPanel(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(panel)
-            .padding(14.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .verticalScroll(rememberScrollState()),
         content = content
     )
 }
 
 /**
- * A nested card used to visually separate one effect's controls from another
- * within the same column. Pass [onExpandToggle] to make the header a
- * collapse/expand control (independent of the effect's own on/off switch),
- * so a currently-enabled effect's sliders can still be tucked away to save
- * screen space.
+ * A nested card grouping one effect's controls.
+ *
+ * The on/off switch lives in the header row rather than on a row of its own -
+ * that alone saves about 40dp per card, which is why all four columns now fit
+ * without scrolling. Pass [onExpandToggle] to make the header collapse the
+ * card as well (independent of the switch), for tight screens.
  */
 @Composable
 fun SubCard(
@@ -831,6 +925,8 @@ fun SubCard(
     accent: Color,
     expanded: Boolean = true,
     onExpandToggle: (() -> Unit)? = null,
+    checked: Boolean? = null,
+    onCheckedChange: ((Boolean) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
@@ -839,34 +935,47 @@ fun SubCard(
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFF0F172A))
             .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-            .padding(12.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (onExpandToggle != null) Modifier.clickable(onClick = onExpandToggle)
-                    else Modifier
-                ),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title,
                 color = text,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (onExpandToggle != null) Modifier.clickable(onClick = onExpandToggle)
+                        else Modifier
+                    )
             )
+            if (checked != null && onCheckedChange != null) {
+                Switch(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.Black,
+                        checkedTrackColor = accent
+                    )
+                )
+            }
             if (onExpandToggle != null) {
                 Text(
                     text = if (expanded) "▲" else "▼",
                     color = text,
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clickable(onClick = onExpandToggle)
+                        .padding(start = 6.dp)
                 )
             }
         }
         if (expanded) {
-            Spacer(Modifier.height(8.dp))
             content()
         }
     }
@@ -916,7 +1025,7 @@ fun SectionHeader(text: String, muted: Color) {
         color = muted,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(bottom = 8.dp)
+        modifier = Modifier.padding(bottom = 6.dp)
     )
 }
 
@@ -941,6 +1050,11 @@ fun FxToggleRow(
     }
 }
 
+// A Material slider reserves 48dp of height for its touch target. With seven of
+// them on this screen that was 336dp of a roughly 280dp-tall column, which is
+// what forced the scrolling. 34dp still gives a comfortable thumb.
+private val SLIDER_HEIGHT = 34.dp
+
 @Composable
 fun LabeledSlider(
     label: String,
@@ -950,19 +1064,48 @@ fun LabeledSlider(
     onValueChange: (Float) -> Unit,
     accent: Color, text: Color, muted: Color
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(label, color = text, fontSize = 13.sp)
-            Text(valueText, color = muted, fontSize = 13.sp)
+            Text(label, color = text, fontSize = 12.sp, maxLines = 1)
+            Text(valueText, color = muted, fontSize = 12.sp, maxLines = 1)
         }
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
-            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+            modifier = Modifier.fillMaxWidth().height(SLIDER_HEIGHT)
+        )
+    }
+}
+
+/** Two-handle version, for a min/max pair that used to need two sliders. */
+@Composable
+fun LabeledRangeSlider(
+    label: String,
+    value: ClosedFloatingPointRange<Float>,
+    valueRange: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    onValueChange: (ClosedFloatingPointRange<Float>) -> Unit,
+    accent: Color, text: Color, muted: Color
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, color = text, fontSize = 12.sp, maxLines = 1)
+            Text(valueText, color = muted, fontSize = 12.sp, maxLines = 1)
+        }
+        RangeSlider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+            modifier = Modifier.fillMaxWidth().height(SLIDER_HEIGHT)
         )
     }
 }

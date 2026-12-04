@@ -459,7 +459,7 @@ class RadioEngine private constructor(private val appContext: Context) {
         val station = STATIONS[index]
         val itemYear = lastYear ?: year
         val stationLabel = "${station.freq} ${station.name}"
-        val art = Artwork.nowPlaying(station, index, itemYear, savedTheme(appContext), isAd)
+        val art = Artwork.nowPlaying(appContext, station, index, itemYear, savedTheme(appContext), isAd)
         val meta = MediaMetadata.Builder()
             .setTitle(if (isAd) "Advertisement" else song.title)
             .setArtist(if (isAd) stationLabel else song.artist)
