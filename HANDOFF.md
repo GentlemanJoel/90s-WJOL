@@ -1,9 +1,18 @@
 # 90s WJOL - Handoff
 
 ## Version
-**2.0.0** (versionCode 2) - first Android Auto build.
+**2.0.2** (versionCode 4) - Setup screen redesign + commercial preview.
 
-## What changed in this version
+## What changed in this version (2.0.2)
+- **Setup screen decluttered**, to fit more on screen without scrolling:
+  - **Year** is now a single-line dropdown instead of a 2-row button grid.
+  - **Song Folder** control is now one compact row (label + Change/Choose button) instead of stacked text + full-width button.
+  - **Faceplate theme** picker is now a horizontal row of 4 compact chips instead of 4 stacked full-width buttons.
+  - **Static Interference** and **Lo-Fi Radio Tone** cards now have their own collapse/expand chevron in the header, independent of their on/off switch - so you can tuck away an enabled effect's sliders without turning it off.
+- **Preview a commercial** button added inside the Commercials card in Setup - plays a random ad from your Commercials folder through a separate one-off player, so you can audition ads without it touching the radio's own playback or station continuity.
+- Only `MainActivity.kt` and `app/build.gradle.kts` changed - everything else (engine, Android Auto service, audio effects, artwork) is untouched.
+
+## What changed in 2.0.0 / 2.0.1 (for reference)
 - **Android Auto support.** New `RadioService` (Media3 `MediaLibraryService`) that Android Auto connects to:
   - Browse tabs: **Stations** (6 preset tiles) and **Year** (1990-1999).
   - Now playing: song, artist, "101.5 Grunge · 1994" line, and faceplate artwork drawn in the chosen theme (`Artwork.kt`).
@@ -34,17 +43,23 @@
 | `res/xml/automotive_app_desc.xml` | Declares a media app to Android Auto. |
 
 ## Open backlog
-1. Confirm this build is green and test it on the phone and in the Traverse.
+1. Confirm Android Auto itself in the Traverse (build is green and installs fine; in-car behavior not yet confirmed).
 2. Static settings rework: "X minutes of static per hour" + burst length range (logged, not built).
 3. "Check for update" button in Setup that opens the GitHub Actions page.
 4. Confirm YTGrab v2.2 downloads correctly; full 10-year batch.
 5. Re-encode the song library to 128 kbps (`Compress-Audio.ps1` delivered).
 6. Remaining theme polish.
-7. Future: 6-disc CD changer mode; image faceplate overlay (Krea2 tests).
+7. Future: 6-disc CD changer mode; image-based faceplate overlay (Krea 2 prompt drafted, no code started - see below).
+
+## Image faceplate overlay - design notes so far (not built)
+- Target art: a vintage single-DIN head unit (Alpine/Kenwood-inspired, no real brand names/logos) set into a black vinyl dashboard background, full S26 Ultra landscape frame (1440x3120 native, ~19.5:9).
+- Generation plan: ComfyUI + Krea 2, generate at 1456x672 (same aspect ratio, comfortable size for the model), then upscale to the exact 3120x1440 target.
+- Buttons/display must be generated **blank** (no text/numbers baked in) - the app draws real labels and the LCD text on top in Compose at render time, since diffusion models render small text badly.
+- Not wired into the app yet: there is no image-based faceplate slot today (`Faceplate` composable and `Artwork.kt` draw everything live via Canvas). Turning a finished image into an actual faceplate is a separate, not-yet-scoped build.
 
 ## Known bugs / untested
-- Not yet built on GitHub Actions. It was compile-checked offline against the Android 34 and Media3 1.4.1 APIs, but the Compose UI was only checked against stand-in signatures.
-- Not yet tested in a car.
+- 2.0.2 (this version) has not been through a GitHub Actions build yet - next push will be its first real build/install test.
+- Android Auto itself not yet confirmed tested in the Traverse.
 - If Static/Lo-Fi is toggled from the car while the phone's Setup screen is open, the phone's switch won't update until Setup is reopened.
 - Voice requests depend on Google recognizing the app name for a sideloaded app.
 

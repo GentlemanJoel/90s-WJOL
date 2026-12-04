@@ -28,10 +28,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -272,6 +276,7 @@ fun WjolRadioApp(
         SetupScreen(
             currentYear = year,
             hasFolder = treeUri != null,
+            treeUri = treeUri,
             onPickFolder = onPickFolder,
             onYearSelected = { y -> engine.changeYear(y) },
             theme = theme,
@@ -477,6 +482,7 @@ fun MarqueeLine(text: String, color: Color) {
 fun SetupScreen(
     currentYear: String,
     hasFolder: Boolean,
+    treeUri: android.net.Uri?,
     onPickFolder: () -> Unit,
     onYearSelected: (String) -> Unit,
     theme: Theme,
@@ -492,13 +498,58 @@ fun SetupScreen(
     var staticFreq by remember { mutableStateOf(RadioEffects.staticFrequency) }
     var staticMinDur by remember { mutableStateOf(RadioEffects.staticMinDurationSec) }
     var staticMaxDur by remember { mutableStateOf(RadioEffects.staticMaxDurationSec) }
+    var staticExpanded by remember { mutableStateOf(true) }
 
     var loFiFx by remember { mutableStateOf(RadioEffects.loFiEnabled) }
     var loFiIntensity by remember { mutableStateOf(RadioEffects.loFiIntensity) }
+    var loFiExpanded by remember { mutableStateOf(true) }
 
     var commFreq by remember { mutableStateOf(RadioEffects.commercialFrequency) }
     var commMaxConsec by remember { mutableStateOf(RadioEffects.commercialMaxConsecutive) }
     var commVolume by remember { mutableStateOf(RadioEffects.commercialVolume) }
+
+    // ---- Commercial preview player - separate one-off ExoPlayer, nothing to
+    // do with the radio engine, so auditioning an ad never touches playback. ----
+    val previewPlayer = remember {
+        androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+    }
+    var previewPlaying by remember { mutableStateOf(false) }
+    var previewLoading by remember { mutableStateOf(false) }
+    val previewScope = rememberCoroutineScope()
+
+    DisposableEffect(Unit) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                previewPlaying = isPlaying
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) previewPlaying = false
+            }
+        }
+        previewPlayer.addListener(listener)
+        onDispose {
+            previewPlayer.removeListener(listener)
+            previewPlayer.release()
+        }
+    }
+
+    fun playRandomCommercial() {
+        val uri = treeUri ?: return
+        previewLoading = true
+        previewScope.launch {
+            val ads = withContext(Dispatchers.IO) { CommercialCache.load(context, uri) }
+            previewLoading = false
+            val pick = ads.randomOrNull() ?: return@launch
+            previewPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(pick.uri))
+            previewPlayer.prepare()
+            previewPlayer.play()
+        }
+    }
+
+    fun stopPreview() {
+        previewPlayer.stop()
+        previewPlaying = false
+    }
 
     Box(
         modifier = Modifier
@@ -545,67 +596,72 @@ fun SetupScreen(
                 // ===== Column 1: Folder, Year, Faceplate =====
                 SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
                     SectionHeader("Song Folder", muted)
-                    Text(
-                        if (hasFolder) "Folder selected." else "No folder selected yet.",
-                        color = muted, fontSize = 13.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = onPickFolder,
-                        colors = ButtonDefaults.buttonColors(containerColor = accent)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            if (hasFolder) "Change Song Folder" else "Choose Song Folder",
-                            color = Color.Black, fontSize = 14.sp
+                            if (hasFolder) "Folder set" else "No folder set",
+                            color = muted, fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-
-                    Spacer(Modifier.height(20.dp))
-                    SectionHeader("Year", muted)
-                    (1990..1999).toList().chunked(5).forEach { rowYears ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(accent)
+                                .clickable(onClick = onPickFolder)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            rowYears.forEach { y ->
-                                val yStr = y.toString()
-                                val selected = yStr == currentYear
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selected) accent else Color(0xFF0F172A))
-                                        .clickable { onYearSelected(yStr) }
-                                        .padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(yStr, color = if (selected) Color.Black else text, fontSize = 13.sp)
-                                }
-                            }
+                            Text(
+                                if (hasFolder) "Change" else "Choose",
+                                color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(16.dp))
+                    SectionHeader("Year", muted)
+                    YearDropdown(
+                        currentYear = currentYear,
+                        onYearSelected = onYearSelected,
+                        accent = accent, text = text, muted = muted
+                    )
+
+                    Spacer(Modifier.height(16.dp))
                     SectionHeader("Faceplate", muted)
-                    Theme.values().forEach { t ->
-                        val selected = t == theme
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 6.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (selected) accent else Color(0xFF0F172A))
-                                .clickable { onThemeSelected(t) }
-                                .padding(vertical = 12.dp, horizontal = 12.dp)
-                        ) {
-                            Text(t.label, color = if (selected) Color.Black else text, fontSize = 14.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Theme.values().forEach { t ->
+                            val selected = t == theme
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (selected) accent else Color(0xFF0F172A))
+                                    .clickable { onThemeSelected(t) }
+                                    .padding(vertical = 10.dp, horizontal = 2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    t.label,
+                                    color = if (selected) Color.Black else text,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
 
                 // ===== Column 2: Static Interference =====
                 SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
-                    SubCard(title = "Static Interference", text = text, accent = accent) {
+                    SubCard(
+                        title = "Static Interference", text = text, accent = accent,
+                        expanded = staticExpanded, onExpandToggle = { staticExpanded = !staticExpanded }
+                    ) {
                         FxToggleRow(
                             label = "Enabled",
                             checked = staticFx,
@@ -653,7 +709,10 @@ fun SetupScreen(
                 // ===== Column 3: Lo-Fi + Commercials =====
                 SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
                     SectionHeader("Lo-Fi & Commercials", muted)
-                    SubCard(title = "Lo-Fi Radio Tone", text = text, accent = accent) {
+                    SubCard(
+                        title = "Lo-Fi Radio Tone", text = text, accent = accent,
+                        expanded = loFiExpanded, onExpandToggle = { loFiExpanded = !loFiExpanded }
+                    ) {
                         FxToggleRow(
                             label = "Enabled",
                             checked = loFiFx,
@@ -677,6 +736,28 @@ fun SetupScreen(
                         "Reads from a \"Commercials\" folder at the top level of your song folder.",
                         color = muted, fontSize = 11.sp
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (hasFolder) accent else Color(0xFF1E293B))
+                            .clickable(enabled = hasFolder) {
+                                if (previewPlaying) stopPreview() else playRandomCommercial()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            when {
+                                previewLoading -> "Loading…"
+                                previewPlaying -> "■ Stop"
+                                else -> "▶ Preview a commercial"
+                            },
+                            color = if (hasFolder) Color.Black else muted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     LabeledSlider(
                         label = "Frequency", value = commFreq, valueRange = 0f..0.5f,
@@ -736,12 +817,20 @@ fun SectionPanel(
     )
 }
 
-/** A nested card used to visually separate one effect's controls from another within the same column. */
+/**
+ * A nested card used to visually separate one effect's controls from another
+ * within the same column. Pass [onExpandToggle] to make the header a
+ * collapse/expand control (independent of the effect's own on/off switch),
+ * so a currently-enabled effect's sliders can still be tucked away to save
+ * screen space.
+ */
 @Composable
 fun SubCard(
     title: String,
     text: Color,
     accent: Color,
+    expanded: Boolean = true,
+    onExpandToggle: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
@@ -752,14 +841,71 @@ fun SubCard(
             .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
             .padding(12.dp)
     ) {
-        Text(
-            text = title,
-            color = text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
-        content()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (onExpandToggle != null) Modifier.clickable(onClick = onExpandToggle)
+                    else Modifier
+                ),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (onExpandToggle != null) {
+                Text(
+                    text = if (expanded) "▲" else "▼",
+                    color = text,
+                    fontSize = 11.sp
+                )
+            }
+        }
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
+    }
+}
+
+/** Compact single-line year picker - replaces the old 2-row button grid. */
+@Composable
+fun YearDropdown(
+    currentYear: String,
+    onYearSelected: (String) -> Unit,
+    accent: Color, text: Color, muted: Color
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF0F172A))
+                .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(currentYear, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("▼", color = muted, fontSize = 11.sp)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            YEARS.forEach { y ->
+                DropdownMenuItem(
+                    text = { Text(y) },
+                    onClick = {
+                        onYearSelected(y)
+                        expanded = false
+                    }
+                )
+            }
+        }
     }
 }
 
