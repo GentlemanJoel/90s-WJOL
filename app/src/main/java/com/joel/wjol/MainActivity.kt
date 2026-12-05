@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -737,12 +736,30 @@ fun SetupScreen(
                     Spacer(Modifier.width(12.dp))
                     Text(text = "v$appVersion", color = muted, fontSize = 13.sp)
                 }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                        .clickable {
+                            Sfx.click(context)
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(GITHUB_ACTIONS_URL))
+                            )
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text("⟳ Check for update", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
                 Spacer(Modifier.weight(1f))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(panel)
-                        .clickable(onClick = onDismiss)
+                        .clickable {
+                            Sfx.click(context)
+                            onDismiss()
+                        }
                         .padding(horizontal = 18.dp, vertical = 10.dp)
                 ) {
                     Text("CLOSE", color = accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -759,46 +776,60 @@ fun SetupScreen(
             ) {
 
                 // ===== Column 1 (narrow): Folder, Year, Faceplate =====
-                SectionPanel(modifier = Modifier.width(210.dp).fillMaxHeight(), panel = panel) {
+                // Width is sized to fit "Change Song Folder" at 13sp/SemiBold plus the
+                // button's own padding and this panel's padding, with some slack for
+                // font-metric differences across devices (ellipsis is the fallback).
+                SectionPanel(modifier = Modifier.width(190.dp).fillMaxHeight(), panel = panel) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
                             .clip(RoundedCornerShape(6.dp))
                             .background(accent)
-                            .clickable(onClick = onPickFolder)
+                            .clickable {
+                                Sfx.click(context)
+                                onPickFolder()
+                            }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
                             if (hasFolder) "Change Song Folder" else "Choose Song Folder",
                             color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Start,
-                            modifier = Modifier.fillMaxWidth()
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(14.dp))
                     YearDropdown(
                         currentYear = currentYear,
                         onYearSelected = onYearSelected,
                         accent = accent, text = text, muted = muted
                     )
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(14.dp))
                     Theme.choices.forEach { t ->
                         val selected = t == theme
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 6.dp)
+                                .padding(bottom = 9.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (selected) accent else Color(0xFF0F172A))
-                                .clickable { onThemeSelected(t) }
-                                .padding(vertical = 9.dp, horizontal = 10.dp)
+                                .background(Color(0xFF0F172A))
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) accent else Color(0xFF0F172A),
+                                    shape = RoundedCornerShape(6.dp)
+                                )
+                                .clickable {
+                                    Sfx.click(context)
+                                    onThemeSelected(t)
+                                }
+                                .padding(vertical = 10.dp, horizontal = 10.dp)
                         ) {
                             Text(
                                 t.label,
-                                color = if (selected) Color.Black else text,
+                                color = if (selected) accent else text,
                                 fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1
                             )
                         }
@@ -820,6 +851,7 @@ fun SetupScreen(
                             LabeledSlider(
                                 label = "Volume (drag to hear it)", value = staticVolume, valueRange = 0f..1f,
                                 valueText = "${(staticVolume * 100).toInt()}%",
+                                steps = 19,
                                 onValueChange = { v ->
                                     staticVolume = v
                                     RadioEffects.setStaticVolume(context, v)
@@ -874,6 +906,7 @@ fun SetupScreen(
                                 value = loFiIntensity, valueRange = 0f..1f,
                                 valueText = "${(loFiIntensity * 100).toInt()}%",
                                 enabled = !allCustom,
+                                steps = 19,
                                 onValueChange = { v -> loFiIntensity = v; RadioEffects.setLoFiIntensity(context, v) },
                                 accent = accent, text = text, muted = muted
                             )
@@ -922,6 +955,7 @@ fun SetupScreen(
                                         valueText =
                                             "${((if (custom) loFiStationValues[i] else loFiIntensity) * 100).toInt()}%",
                                         enabled = custom,
+                                        steps = 19,
                                         onValueChange = { v ->
                                             loFiStationValues[i] = v
                                             RadioEffects.setLoFiStationIntensity(context, i, v)
@@ -974,13 +1008,14 @@ fun SetupScreen(
                         "From your song folder \\ Commercials",
                         color = muted, fontSize = 10.sp, maxLines = 1
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Box {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(if (hasFolder) accent else Color(0xFF1E293B))
                                 .clickable(enabled = hasFolder) {
+                                    Sfx.click(context)
                                     if (playingCommercial != null) stopPreview() else openCommercialPicker()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1023,7 +1058,7 @@ fun SetupScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(12.dp))
                     // A break lands after a run of songs somewhere in this range,
                     // then the count starts over - easier to picture than the old
                     // per-song percentage roll.
@@ -1041,16 +1076,15 @@ fun SetupScreen(
                         },
                         accent = accent, text = text, muted = muted
                     )
-                    // Label and the 1/2/3 choices share one row instead of stacking.
+                    Spacer(Modifier.height(10.dp))
+                    // Label and the 1/2/3 choices sit close together as one group,
+                    // instead of the buttons being pushed out to the far edge.
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "Max in a row",
-                            color = text, fontSize = 13.sp,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Text("Max in a row", color = text, fontSize = 13.sp)
+                        Spacer(Modifier.width(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             (1..3).forEach { n ->
                                 val selected = n == commMaxConsec
@@ -1060,6 +1094,7 @@ fun SetupScreen(
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(if (selected) accent else Color(0xFF1E293B))
                                         .clickable {
+                                            Sfx.click(context)
                                             commMaxConsec = n
                                             RadioEffects.setCommercialMaxConsecutive(context, n)
                                         },
@@ -1070,6 +1105,7 @@ fun SetupScreen(
                             }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         "Ads play a little louder than songs, the way they always did.",
                         color = muted, fontSize = 10.sp, maxLines = 1
@@ -1105,6 +1141,11 @@ fun SectionPanel(
  * without scrolling. Pass [onExpandToggle] to make the header collapse the
  * card as well (independent of the switch), for tight screens.
  */
+// Header strip stays the app's deep navy; the dropped-down body is a shade
+// lighter, so the card reads as two tones instead of one flat block.
+private val SUBCARD_HEADER = Color(0xFF0F172A)
+private val SUBCARD_BODY = Color(0xFF18222E)
+
 @Composable
 fun SubCard(
     title: String,
@@ -1120,15 +1161,16 @@ fun SubCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF0F172A))
             .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-            // 4dp rather than 8: a fourth card (Bass & Treble) joined this
-            // column, and the collapsed stack has to stay inside one screen.
-            // Measured at 891x360dp, four collapsed cards leave a little room.
-            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SUBCARD_HEADER)
+                // 4dp rather than 8: a fourth card (Bass & Treble) joined this
+                // column, and the collapsed stack has to stay inside one screen.
+                // Measured at 891x360dp, four collapsed cards leave a little room.
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -1166,7 +1208,13 @@ fun SubCard(
             }
         }
         if (expanded) {
-            content()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SUBCARD_BODY)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                content = content
+            )
         }
     }
 }
@@ -1284,7 +1332,10 @@ fun LabeledSlider(
     onValueChange: (Float) -> Unit,
     accent: Color, text: Color, muted: Color,
     enabled: Boolean = true,
-    onValueChangeFinished: (() -> Unit)? = null
+    onValueChangeFinished: (() -> Unit)? = null,
+    // 0 = continuous. Bass/Treble and Burst Length stay continuous - everything
+    // else snaps to round numbers, which reads better than a stray "63%".
+    steps: Int = 0
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         // An empty label means the value alone carries the row (the per-station
@@ -1308,6 +1359,7 @@ fun LabeledSlider(
             onValueChangeFinished = onValueChangeFinished,
             enabled = enabled,
             valueRange = valueRange,
+            steps = steps,
             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
             modifier = Modifier.fillMaxWidth().height(SLIDER_HEIGHT)
         )

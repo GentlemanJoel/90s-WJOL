@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -138,6 +139,7 @@ fun HeadUnitFaceplate(
     onOpenSetup: () -> Unit
 ) {
     val style = glassStyleFor(theme)
+    val context = LocalContext.current
 
     // The car can turn the radio on without touching the phone. A playing
     // radio with its face off would be a state no real unit can be in, so the
@@ -201,7 +203,10 @@ fun HeadUnitFaceplate(
 
         // ---- Ejected: the only thing that works is putting it back on ----
         if (!isMounted) {
-            Box(spot(HeadUnitArt.UNIT).clickable { onMountedChange(true) })
+            Box(spot(HeadUnitArt.UNIT).clickable {
+                Sfx.click(context)
+                onMountedChange(true)
+            })
             return@BoxWithConstraints
         }
 
@@ -299,7 +304,10 @@ fun HeadUnitFaceplate(
                     .background(
                         if (lit) Color(0xFF46FF78).copy(alpha = 0.32f) else Color.Transparent
                     )
-                    .clickable { engine.selectStation(i) },
+                    .clickable {
+                        Sfx.click(context)
+                        engine.selectStation(i)
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -313,10 +321,16 @@ fun HeadUnitFaceplate(
         }
 
         // ---- Station up / down, power, and the knob that opens Setup ----
-        Box(spot(HeadUnitArt.PREV).clickable { engine.stepStation(-1) })
-        Box(spot(HeadUnitArt.NEXT).clickable { engine.stepStation(1) })
-        Box(spot(HeadUnitArt.POWER).clip(CircleShape).clickable { engine.togglePower() })
-        Box(spot(HeadUnitArt.KNOB).clip(CircleShape).clickable { onOpenSetup() })
+        Box(spot(HeadUnitArt.PREV).clickable { Sfx.click(context); engine.stepStation(-1) })
+        Box(spot(HeadUnitArt.NEXT).clickable { Sfx.click(context); engine.stepStation(1) })
+        Box(
+            spot(HeadUnitArt.POWER).clip(CircleShape)
+                .clickable { Sfx.click(context); engine.togglePower() }
+        )
+        Box(
+            spot(HeadUnitArt.KNOB).clip(CircleShape)
+                .clickable { Sfx.click(context); onOpenSetup() }
+        )
 
         // ---- The 90s WJOL plate. Double-tap it to take the faceplate off;
         // the radio goes with it, since nothing is left to work it. ----
@@ -324,6 +338,7 @@ fun HeadUnitFaceplate(
             spot(HeadUnitArt.PLATE).pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = {
+                        Sfx.click(context)
                         engine.powerOff()
                         onMountedChange(false)
                     }

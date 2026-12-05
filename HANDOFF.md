@@ -1,9 +1,56 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.2.0** (versionCode 10) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.3.0** (versionCode 11) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Setup polish + sound effects + app icon (2.3.0, session A)
+
+**Sound effects, layered on top of the audio rather than interrupting it.**
+- A crackle/pop plays when PWR turns on or off (`Sfx.crackle`).
+- A brief burst of static plays when the station actually changes - tapping the
+  already-tuned station or station Setup is open for doesn't trigger it.
+- A subtle click plays on the physical controls: PWR, prev/next, the six
+  presets, the volume knob (opens Setup), re-mounting an ejected faceplate -
+  and in Setup: Close, Choose/Change Song Folder, the new update button, each
+  faceplate row, the commercial preview button, and Max in a row.
+- Deliberately **not** wired to sliders, switches, or the year menu inside
+  Setup - that would turn adjusting a setting into a noise generator.
+- All three are synthesized noise bursts (`res/raw/sfx_*.wav`, 1.5-22 KB each)
+  played through one shared `SoundPool` (`Sfx.kt`).
+
+**Check for update, right in Setup.** A small button next to the version
+number opens the repo's GitHub Actions page in the browser - no more typing
+the URL on the phone.
+
+**App icon**, built from the "90s WJOL" badge art. The badge's own outer
+pink-and-black frame was cropped off first - keeping it would have doubled up
+with Android's own adaptive-icon mask (its own rounding on top of a painted
+rounded-square border). What's left is full-bleed on the adaptive icon's
+background layer; the foreground layer is intentionally empty. Checked under
+both a circular and a squircle mask - the squircle (what most launchers
+actually use) keeps the whole badge readable; a true circle clips a little off
+the very corners (bolt tips, the pink swoosh) but "90s WJOL" stays whole
+either way.
+
+**Setup screen, second polish pass.**
+- Each audio card is now two-toned: the header strip stays the app's deep
+  navy, the dropped-down body is a shade lighter, for a little contrast
+  between the label and its controls.
+- The left column is narrower (210dp -> 190dp) - sized to fit "Change Song
+  Folder" with some slack for font-metric differences across devices
+  (ellipsis is the fallback if a device ever renders it wider).
+- The active faceplate now shows a **green border** instead of a solid green
+  fill, more margin between the folder button / year / faceplate list, and
+  between each faceplate row.
+- Commercials: the Max in a row 1/2/3 buttons sit right next to their label
+  instead of pushed to the far edge; more vertical room around the preview
+  button, the songs-between-breaks slider, and Max in a row.
+- Static Volume and both Lo-Fi intensity sliders (general and per-station) now
+  snap in 5% steps, matching the stepped feel of the range sliders. Bass,
+  Treble, and the Burst Length range stay continuous - fine dB and
+  fractional-second control matter more there than a round number.
 
 ### Audio engine rework (2.2.0, session 2)
 
@@ -109,9 +156,13 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `Artwork.kt` | Car album art - drawn faceplate, or the photo close-up for Head Unit. |
 | `Library.kt` | Stations, years, themes, prefs keys, song and commercial caches. |
 | `AudioEffects.kt` | Static, Lo-Fi and Bass/Treble DSP + every effect setting. |
-| `res/drawable-nodpi/headunit_on.webp` | **New.** The faceplate picture (374 KB). |
+| `Sfx.kt` | **New.** One-shot SoundPool wrapper - click, crackle, station blip. |
+| `res/drawable-nodpi/headunit_on.webp` | The faceplate picture (374 KB). |
 | `res/drawable-nodpi/headunit_edge_*.webp` | Vinyl slices that fill above and below. |
-| `res/drawable-nodpi/headunit_off_mount.webp` | **New.** The empty mounting cage, shown when the faceplate is ejected. |
+| `res/drawable-nodpi/headunit_off_mount.webp` | The empty mounting cage, shown when the faceplate is ejected. |
+| `res/drawable-nodpi/ic_launcher_logo.webp` | **New.** The app icon art, cropped from the "90s WJOL" badge. |
+| `res/drawable/ic_launcher_background.xml` / `ic_launcher_foreground.xml` | **Changed.** Background now wraps the logo bitmap; foreground is an empty vector. |
+| `res/raw/sfx_click.wav`, `sfx_crackle.wav`, `sfx_station_blip.wav` | **New.** Synthesized SFX, 1.5-22 KB each. |
 
 ## Swapping in a new faceplate picture
 1. Generate it (ComfyUI / Krea 2), keeping the unit in roughly the same place in frame.
@@ -123,13 +174,34 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 
 ## Open backlog
 1. Confirm Android Auto in the Traverse (the build is green and installs; in-car behavior still unconfirmed).
-2. "Check for update" button in Setup that opens the GitHub Actions page.
+2. ~~"Check for update" button in Setup~~ - done in 2.3.0.
 3. Confirm YTGrab v2.2 downloads correctly; full 10-year batch.
 4. Re-encode the song library to 128 kbps (`Compress-Audio.ps1` delivered). Joel has run this.
 5. Remaining theme polish.
 6. Future: 6-disc CD changer mode; more faceplate photos. (The off-state picture is done - it became the ejected mount.)
+7. **In progress (next session):** a hold-to-seek gesture on prev/next that
+   scans through fake frequency numbers with a crackle overlay before landing
+   on the next/prev station; a dual-range Static Volume slider (random loudness
+   within a floor/ceiling instead of one fixed level); a rebuilt Static "how
+   often" control around a coverage-percentage budget per 5-minute window
+   instead of a burst count; and a hidden station (66.6 / WHEL / "All Michael
+   All The Time" - static only, no songs or commercials) reachable only by
+   seeking to it, not listed in the preset grid or Setup's station list.
+8. **Wordmark logo.** Joel asked whether the square "90s WJOL" badge mark could
+   become a horizontal wordmark for the Setup header. Not something pixel
+   editing can do well (the text, tower, and swoosh are fused into one square
+   composition) - it needs real regeneration in the same style via his
+   existing ComfyUI/Krea pipeline. Offered to draft a generation prompt;
+   waiting on whether he wants that.
 
 ## Known bugs / untested
+- 2.3.0 has not been through a GitHub Actions build or run on a device yet -
+  the SFX wiring, icon, and layout changes are compile-checked only.
+- The three SFX clips are synthesized noise, not real recordings - they're a
+  reasonable approximation but haven't been heard on an actual phone speaker
+  or through the car's Bluetooth.
+- The app icon was checked under simulated circular and squircle masks in a
+  script, not on an actual home screen/launcher.
 - 2.2.0 has not been through a GitHub Actions build yet. It was compile-checked offline against the Android 34 APIs - this time with the **real** `AudioEffects.kt`, `RadioEngine.kt`, `HeadUnit.kt`, `Artwork.kt` and `MainActivity.kt` all compiled together, so the new DSP and engine logic are genuinely type-checked rather than stubbed past.
 - The shelf filters and both schedulers were verified numerically (frequency response, pole stability, burst counts per window, gaps between commercial breaks) but **not heard**. Nothing beats listening to them in the car.
 - The static **preview** only makes a sound while the radio is actually playing - it mixes hiss into the live stream rather than running its own player. With the radio off, dragging the volume slider does nothing audible.
@@ -157,3 +229,9 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - Sideloaded, so Android Auto needs **Developer settings → Unknown sources** on the phone.
 - Toolchain pinned: Gradle 8.9, AGP 8.5.2, Kotlin 1.9.24, compileSdk 34, Media3 1.4.1.
 - Always extract update zips with PowerShell `Expand-Archive -Force` (Explorer silently skips overwrites).
+- SFX scope is deliberate: transport controls and Setup's primary action
+  buttons get a click; sliders, switches, and the year menu don't, so tuning a
+  setting doesn't turn into a noise generator.
+- The app icon is full-bleed with an empty adaptive-icon foreground layer, not
+  a shrunk logo on a padded background - matches how most real app icons are
+  built, and avoids the icon looking like a stamp floating in a circle.

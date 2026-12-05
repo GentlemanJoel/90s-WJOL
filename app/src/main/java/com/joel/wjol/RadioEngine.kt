@@ -175,11 +175,13 @@ class RadioEngine private constructor(private val appContext: Context) {
     fun powerOn() {
         everStarted = true
         if (isPoweredOn && (loading || isTunedToSelection())) return
+        Sfx.crackle(appContext)
         isPoweredOn = true
         requestTune()
     }
 
     fun powerOff() {
+        if (isPoweredOn) Sfx.crackle(appContext)
         isPoweredOn = false
         tuneGeneration++
         loading = false
@@ -213,6 +215,7 @@ class RadioEngine private constructor(private val appContext: Context) {
             onLibraryChanged?.invoke()
         }
         if (target != stationIndex) {
+            if (isPoweredOn) Sfx.stationBlip(appContext)
             stationIndex = target
             prefs.edit().putInt(KEY_STATION, target).apply()
         }

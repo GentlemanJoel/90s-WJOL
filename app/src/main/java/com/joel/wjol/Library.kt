@@ -69,6 +69,8 @@ const val KEY_STATION = "station"
 const val KEY_FACEPLATE_MOUNTED = "faceplate_mounted"
 const val COMMERCIALS_FOLDER = "Commercials"
 const val DEFAULT_YEAR = "1995"
+/** Where the "Check for update" button in Setup sends you. */
+const val GITHUB_ACTIONS_URL = "https://github.com/GentlemanJoel/90s-WJOL/actions"
 
 data class Song(val uri: Uri, val artist: String, val title: String)
 
