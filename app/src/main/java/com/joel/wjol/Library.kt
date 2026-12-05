@@ -65,6 +65,8 @@ const val KEY_TREE_URI = "tree_uri"
 const val KEY_YEAR = "year"
 const val KEY_THEME = "theme"
 const val KEY_STATION = "station"
+/** Whether the photo faceplate is sitting on its mount, or has been ejected. */
+const val KEY_FACEPLATE_MOUNTED = "faceplate_mounted"
 const val COMMERCIALS_FOLDER = "Commercials"
 const val DEFAULT_YEAR = "1995"
 

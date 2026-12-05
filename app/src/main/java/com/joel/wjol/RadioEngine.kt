@@ -28,9 +28,11 @@ import kotlin.random.Random
 // running on the real clock, even while you're tuned to a different one or
 // the radio is off. Switching back resumes logically instead of rerolling.
 //
-// Commercials interject between songs (not mid-song): after a song ends,
-// the engine rolls against commercialFrequency, up to commercialMaxConsecutive
-// in a row, played at commercialVolume. They don't touch station continuity.
+// Commercials interject between songs (not mid-song): the engine counts songs
+// and takes a break after a run of them somewhere between commercialMinSongs
+// and commercialMaxSongs, playing one to commercialMaxConsecutive spots, then
+// starts counting again. Ads play louder than songs (see RadioEffects volume
+// constants). They don't touch station continuity.
 //
 // Power: OFF pauses the player (so Android Auto shows a proper play/pause
 // state). The station keeps "broadcasting" on the real clock while off, so
@@ -106,7 +108,13 @@ class RadioEngine private constructor(private val appContext: Context) {
     private var activeStationIndex = -1
     private var activePool: List<Song> = emptyList()
     private var commercialPool: List<Song> = emptyList()
-    private var consecutiveCommercials = 0
+
+    // Break scheduling: how many songs have played since the last break, how
+    // many this run is meant to last, and how many spots are left in a break
+    // that's currently running.
+    private var songsSinceBreak = 0
+    private var songsUntilBreak = -1
+    private var adsRemainingInBreak = 0
     private var lastYear: String? = null
     private var pendingSeek: PendingSeek? = null
     private var consecutiveErrors = 0
@@ -116,6 +124,7 @@ class RadioEngine private constructor(private val appContext: Context) {
     init {
         RadioEffects.loadFromPrefs(appContext)
         stationIndex = prefs.getInt(KEY_STATION, 0).coerceIn(0, STATIONS.size - 1)
+        RadioEffects.currentStation = stationIndex
         year = prefs.getString(KEY_YEAR, null)?.takeIf { it in YEARS } ?: DEFAULT_YEAR
         treeUri = prefs.getString(KEY_TREE_URI, null)?.let { Uri.parse(it) }
 
@@ -312,9 +321,11 @@ class RadioEngine private constructor(private val appContext: Context) {
     private fun tuneToStation(index: Int, pool: List<Song>, tuneYear: String) {
         if (isCommercial) {
             isCommercial = false
-            consecutiveCommercials = 0
+            adsRemainingInBreak = 0
             applyVolume()
         }
+        // Lets the lo-fi processor pick up this station's own intensity.
+        RadioEffects.currentStation = index
 
         if (tuneYear != lastYear) {
             // A different year is effectively a different set of broadcasts -
@@ -406,31 +417,57 @@ class RadioEngine private constructor(private val appContext: Context) {
         if (isCommercial) {
             isCommercial = false
             applyVolume()
-        }
-        maybeInterjectOrAdvance()
-    }
-
-    private fun maybeInterjectOrAdvance() {
-        val shouldInterject = commercialPool.isNotEmpty() &&
-            RadioEffects.commercialFrequency > 0f &&
-            consecutiveCommercials < RadioEffects.commercialMaxConsecutive &&
-            Random.nextFloat() < RadioEffects.commercialFrequency
-
-        if (shouldInterject) {
-            consecutiveCommercials++
-            isCommercial = true
-            applyVolume()
-            val spot = commercialPool[Random.nextInt(commercialPool.size)]
-            currentSong = spot
-            pendingSeek = null
-            player.setMediaItem(buildItem(spot, isAd = true))
-            player.prepare()
-            player.playWhenReady = true
+            // Still in a break? Roll straight into the next spot.
+            if (adsRemainingInBreak > 0 && RadioEffects.commercialsEnabled) {
+                playCommercialSpot()
+                return
+            }
+            drawSongsUntilBreak()
+            advance()
             return
         }
 
-        consecutiveCommercials = 0
+        // A song finished. Count it, and take a break if this run is up.
+        songsSinceBreak++
+        if (songsUntilBreak < 0) drawSongsUntilBreak()
+
+        val breakDue = RadioEffects.commercialsEnabled &&
+            commercialPool.isNotEmpty() &&
+            songsSinceBreak >= songsUntilBreak
+
+        if (breakDue) {
+            val maxAds = RadioEffects.commercialMaxConsecutive.coerceAtLeast(1)
+            adsRemainingInBreak = if (maxAds <= 1) 1 else 1 + Random.nextInt(maxAds)
+            playCommercialSpot()
+            return
+        }
         advance()
+    }
+
+    /** Picks how many songs run before the next break, and restarts the count. */
+    private fun drawSongsUntilBreak() {
+        val lo = RadioEffects.commercialMinSongs.coerceAtLeast(1)
+        val hi = RadioEffects.commercialMaxSongs.coerceAtLeast(lo)
+        songsUntilBreak = if (hi <= lo) lo else lo + Random.nextInt(hi - lo + 1)
+        songsSinceBreak = 0
+        adsRemainingInBreak = 0
+    }
+
+    private fun playCommercialSpot() {
+        if (commercialPool.isEmpty()) {
+            drawSongsUntilBreak()
+            advance()
+            return
+        }
+        adsRemainingInBreak--
+        isCommercial = true
+        applyVolume()
+        val spot = commercialPool[Random.nextInt(commercialPool.size)]
+        currentSong = spot
+        pendingSeek = null
+        player.setMediaItem(buildItem(spot, isAd = true))
+        player.prepare()
+        player.playWhenReady = true
     }
 
     private fun advance() {
@@ -477,7 +514,8 @@ class RadioEngine private constructor(private val appContext: Context) {
     }
 
     private fun applyVolume() {
-        player.volume = if (isCommercial) RadioEffects.commercialVolume.coerceIn(0f, 1f) else 1f
+        player.volume =
+            if (isCommercial) RadioEffects.COMMERCIAL_VOLUME else RadioEffects.SONG_VOLUME
     }
 
     private fun reloadCommercials() {

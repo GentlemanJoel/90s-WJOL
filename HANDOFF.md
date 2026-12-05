@@ -1,12 +1,44 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.1.3** (versionCode 9) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.2.0** (versionCode 10) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
 
+### Audio engine rework (2.2.0, session 2)
+
+**Commercials now run on a song count, not a dice roll.**
+- "Songs between breaks" is a range: a break lands after a run of songs somewhere inside it, then the count restarts. Simulated over 200 songs, gaps stay strictly inside the range and average the midpoint.
+- Each break plays one to "Max in a row" spots back to back, instead of re-rolling the odds after every single one.
+- **The volume slider is gone.** Ads sit at full scale and songs sit at 0.82, so ads are about 1.7 dB louder, the way they always were on real radio. The player cannot go above 1.0, so this is the only way to make that gap - overall output drops slightly, and the car's volume knob makes it up.
+- The section has its own on/off switch in the header now, matching Static and Lo-Fi.
+
+**Static is scheduled by count instead of a percentage.**
+- "How often" is a range of bursts **per five minutes** - "1-3 per 5 min" reads as what it does, where "30%" never did. Set both handles to 0 for never.
+- Under the hood each five-minute window draws its own burst count and scatters them at random points inside it, so the number on screen is the number you get.
+- Dragging the **Volume** slider now plays hiss continuously over whatever is on, so the level can be set by ear. It stops on release, and is force-cleared if Setup is closed mid-drag.
+- Fixed along the way: burst lengths and intervals were counted in samples, not frames, so on stereo everything ran at **half** the stated time. A "2.5 second" burst was 1.25 seconds. Now correct.
+
+**Lo-Fi can be set per station.**
+- A nested **Choose by station** panel inside the Lo-Fi card lists all six stations, each with a Custom/General toggle and its own intensity slider.
+- Stations left on General follow the main slider. Switch all six to Custom and the main slider greys out, since nothing would be following it.
+- The DSP reads the playing station's effective intensity once per buffer; `RadioEngine` keeps `RadioEffects.currentStation` current.
+
+**New Bass & Treble card.**
+- Two shelving filters (low shelf at 130 Hz, high shelf at 3 kHz), applied **last** in the chain so they shape the hiss and the lo-fi crush too, not just the song underneath.
+- Bass -12..+6 dB, treble -6..+12 dB, off by default so nothing changes until it's switched on. The card suggests bass -6 / treble +3 as a starting point for the Traverse's low end.
+- Standard RBJ biquads; the response was checked numerically before shipping - full gain in the shelf band, half gain at the corner, unity outside it, poles stable at every setting on the sliders.
+- This shapes what **leaves the phone**. Nothing on the phone can reach the vehicle's own equalizer over Android Auto - see `ANDROID-AUTO-SCREEN-OPTIONS.md` in the project.
+
+### Detachable faceplate (2.2.0, session 3)
+- **Double-tap the 90s WJOL plate** and the faceplate slides out of the dash, leaving the empty mounting cage behind it. **Tap the cage** and it slides back in, unpowered, the way a real detachable face works.
+- Ejecting **turns the radio off** - there is nothing left to control it with. Putting the face back does not turn it on; press PWR for that.
+- The state is remembered, so a unit left ejected is still ejected next time the app opens. One exception: if the car turns the radio on while the face is off, it goes back on by itself, because a playing radio with no faceplate is a state no real unit can be in.
+- **New picture:** `headunit_off_mount.webp`, built on the same 2172x724 canvas from the same photo, so the vinyl dashboard around the opening does not move by a single pixel when the face comes off. Inside the opening is a shaded recess with sleeve rails, an ISO connector, an antenna socket, chassis bolts and a dim green standby LED.
+- **Both faceplates now read 90s WJOL on the plate.** Faceplate 2 used to put the station name there; the eject gesture needs the same target on both, so the station name moved out of that window.
+
 ### Setup screen, text pass (2.1.3)
-Session 1 of the Setup rework (session 2 - commercial/static/lo-fi logic and a bass/treble pair - and session 3 - the faceplate eject/mount gimmick, High impact, not started - are separate deliveries).
+Session 1 of the Setup rework.
 
 - **Header** reads "90s WJOL  |  Setup", the app name full-size, "Setup" smaller and muted, same row as the version number and Close button.
 - **Every Column 1 label removed** - "Song Folder", "Year" and "Faceplate" are gone. Each control now says what it is on its own:
@@ -16,12 +48,7 @@ Session 1 of the Setup rework (session 2 - commercial/static/lo-fi logic and a b
 - **Faceplate 1 and 2 swapped identities.** What was "Version 2" (clean glass - station and genre only) is now **Faceplate 1, the default**. What was "Version 1" (full glass - frequency, year, station, scrolling artist/song) is now **Faceplate 2**. Nothing about either display changed except which number it carries and which one loads first.
 - **Fixed: the full-glass faceplate (now Faceplate 2) was clipping the artist/song line** at the bottom of the window. The three text rows (frequency/year, station name, scrolling track line) were sized to slightly more room than the glass actually has. Trimmed the vertical padding and all three font sizes a notch - same measured-budget approach as the earlier Setup-screen scroll fix - so the bottom line now has clear room.
 
-### Still open from this round (needs Opus, not started)
-- Commercials: song-count range trigger instead of a probability slider; volume tied to song volume + a fixed boost instead of its own slider; on/off toggle in the header.
-- Static: audible live preview while dragging the volume slider; frequency control changed from a percentage to "times per 5 minutes."
-- Lo-Fi: nested "Choose by station" sub-panel, one intensity slider per station.
-- A bass/treble pair on the app's own audio output, separate from the Lo-Fi effect, to compensate for the Traverse's natural bass.
-- Faceplate eject/mount gimmick (High impact - gated on a separate go-ahead): a new "faceplate removed" image, tap the mount to re-insert it (unpowered), double-tap the plate (now always reading 90s WJOL on both faceplates) to eject it, which also powers the radio off.
+All of it shipped in 2.2.0 above.
 
 ## What changed in the previous version (2.1.2)
 
@@ -81,9 +108,10 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `StationPlayer.kt` | Maps media buttons to radio controls; hides seek / queue. |
 | `Artwork.kt` | Car album art - drawn faceplate, or the photo close-up for Head Unit. |
 | `Library.kt` | Stations, years, themes, prefs keys, song and commercial caches. |
-| `AudioEffects.kt` | Static and Lo-Fi DSP + settings. |
+| `AudioEffects.kt` | Static, Lo-Fi and Bass/Treble DSP + every effect setting. |
 | `res/drawable-nodpi/headunit_on.webp` | **New.** The faceplate picture (374 KB). |
-| `res/drawable-nodpi/headunit_edge_*.webp` | **New.** Vinyl slices that fill above and below. |
+| `res/drawable-nodpi/headunit_edge_*.webp` | Vinyl slices that fill above and below. |
+| `res/drawable-nodpi/headunit_off_mount.webp` | **New.** The empty mounting cage, shown when the faceplate is ejected. |
 
 ## Swapping in a new faceplate picture
 1. Generate it (ComfyUI / Krea 2), keeping the unit in roughly the same place in frame.
@@ -95,15 +123,18 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 
 ## Open backlog
 1. Confirm Android Auto in the Traverse (the build is green and installs; in-car behavior still unconfirmed).
-2. Static settings rework: "X minutes of static per hour" + burst length range. The burst range half is now built; the minutes-per-hour half is not.
-3. "Check for update" button in Setup that opens the GitHub Actions page.
-4. Confirm YTGrab v2.2 downloads correctly; full 10-year batch.
-5. Re-encode the song library to 128 kbps (`Compress-Audio.ps1` delivered).
-6. Remaining theme polish.
-7. Future: 6-disc CD changer mode; an off-state picture for the Head Unit themes; more faceplate photos.
+2. "Check for update" button in Setup that opens the GitHub Actions page.
+3. Confirm YTGrab v2.2 downloads correctly; full 10-year batch.
+4. Re-encode the song library to 128 kbps (`Compress-Audio.ps1` delivered). Joel has run this.
+5. Remaining theme polish.
+6. Future: 6-disc CD changer mode; more faceplate photos. (The off-state picture is done - it became the ejected mount.)
 
 ## Known bugs / untested
-- 2.1.3 has not been through a GitHub Actions build yet. It was compile-checked offline against the Android 34 APIs, with the Compose UI checked against stand-in signatures - that catches type and syntax errors, not layout. The new Column 1 layout was also checked in a browser mock (below) but not on a real phone screen.
+- 2.2.0 has not been through a GitHub Actions build yet. It was compile-checked offline against the Android 34 APIs - this time with the **real** `AudioEffects.kt`, `RadioEngine.kt`, `HeadUnit.kt`, `Artwork.kt` and `MainActivity.kt` all compiled together, so the new DSP and engine logic are genuinely type-checked rather than stubbed past.
+- The shelf filters and both schedulers were verified numerically (frequency response, pole stability, burst counts per window, gaps between commercial breaks) but **not heard**. Nothing beats listening to them in the car.
+- The static **preview** only makes a sound while the radio is actually playing - it mixes hiss into the live stream rather than running its own player. With the radio off, dragging the volume slider does nothing audible.
+- Setup's wide column was measured in a browser mock at 891x360dp: four collapsed cards fit with a little room. Opening several at once scrolls, which is what the chevrons are for.
+- Song volume dropping to 0.82 to make room for louder ads means everything is slightly quieter than 2.1.3 at the same car volume.
 - Switching which faceplate is the default (now Faceplate 1 = the old clean "Version 2") means anyone who had picked a faceplate by name before this update is now looking at the other one's content under the same saved choice - the saved preference is an enum value, not the label, so this is a one-time surprise on upgrade, not a bug that recurs.
 - The Setup screen was measured in a browser mock at 891x360dp: both columns fit with room to spare when the sections are collapsed. Opening all three audio sections at once will scroll, which is what collapsing is for.
 - The Head Unit hotspots were measured against this exact picture; a different picture needs the numbers re-measured.
@@ -118,7 +149,9 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - No song skip anywhere - only station presets and station up/down.
 - Android Auto shows Google's media player; a custom car screen would need the map-surface workaround (Route C) and is not planned. The app's only picture on the car screen is the square now-playing art.
 - Faceplate pictures carry no real manufacturer name, logo or wordmark.
-- Photo themes share one picture and differ only in what the glass shows (`GlassStyle` in `HeadUnit.kt`). Adding a third variant is a line in that function plus an enum entry.
+- Photo themes share one picture and differ only in what the glass shows (`GlassStyle` in `HeadUnit.kt`). Adding a third variant is a line in that function plus an enum entry. Both read 90s WJOL on the plate, because double-tapping it is the eject gesture.
+- Effect order in the audio chain is Static -> Lo-Fi -> Tone. Tone last, so the bass trim shapes the hiss and the crush too.
+- Ads are made louder by holding songs at 0.82 rather than by boosting ads, which would clip.
 - Media IDs: `root`, `stations`, `years`, `station:<0-5>[@year]`, `year:<1990-1999>`, `setup`.
 - Debug build (`assembleDebug`) signed with the shared keystore via secrets `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keystore lives at `C:\Users\Joel\.androidkeys\shared-release.jks`, alias `shared`.
 - Sideloaded, so Android Auto needs **Developer settings → Unknown sources** on the phone.

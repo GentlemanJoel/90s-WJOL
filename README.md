@@ -1,11 +1,16 @@
-# 90s WJOL - v2.1.3
+# 90s WJOL - v2.2.0
 
 A 90s car-radio simulator. Press a station button, it joins a random song already
 "in progress" (random seek-in), plays to the end, then auto-advances to another
 random song from the same station. No song-skip control - only station presets
 and prev/next station, matching real radio.
 
-**New in v2.1.3:** Setup screen text pass - labels folded into the controls
+**New in v2.2.0:** the faceplate comes off - double-tap the 90s WJOL plate to
+eject it and see the empty mount behind it, tap the mount to put it back.
+Commercials now run on a song count instead of odds, static is set in bursts
+per five minutes (and you can hear it while you set the level), Lo-Fi can be
+set per station, and there's a new bass/treble pair for taming the car's bass.
+**In v2.1.3:** Setup screen text pass - labels folded into the controls
 themselves, and Faceplate 1/2 swapped (the clean display is now the default
 Faceplate 1), plus a fix for clipped artist/song text on the full-display faceplate.
 **In v2.1.2:** Setup rebuilt into two columns with collapsible audio sections, and branded menus.
@@ -20,8 +25,8 @@ Pushing to `main` triggers `.github/workflows/android-build.yml` automatically.
 
 1. Go to the repo's **Actions** tab.
 2. Wait for the "Build 90s WJOL APK" run to go green (a few minutes).
-3. Open the run → **Artifacts** → download `90sWJOL-v2.1.3`.
-4. Unzip it - you'll have `90sWJOL-v2.1.3.apk`.
+3. Open the run → **Artifacts** → download `90sWJOL-v2.2.0`.
+4. Unzip it - you'll have `90sWJOL-v2.2.0.apk`.
 
 To trigger a build without pushing: Actions tab → "Build 90s WJOL APK" → **Run workflow**.
 
@@ -103,6 +108,10 @@ Same photo, same controls - they differ only in what the glass shows:
   number and genre, and the top-right window always reads 90s WJOL.
 - **Faceplate 2** - the same picture and controls, but the glass shows everything:
   frequency, year, station name and a scrolling artist/song line.
+
+Either one comes off: **double-tap the 90s WJOL plate** to eject the faceplate
+and expose the empty mounting cage (which turns the radio off), then **tap the
+mount** to slide it back on.
 
 - **Alpine** - freq + station name + scrolling artist/song marquee
 - **Kenwood** - frequency number only

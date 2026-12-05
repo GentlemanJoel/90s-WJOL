@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 // The phone screen. Everything about what's playing lives in the shared
 // RadioEngine (RadioEngine.kt) so the phone and Android Auto always agree.
@@ -152,6 +153,31 @@ private fun currentTimeString(): String =
 private fun durationLabel(seconds: Float): String =
     if (seconds >= 60f) "60.0s" else "%.1f".format(seconds) + "s"
 
+/** "1-3 per 5 min", or "Never" when the range sits at zero. */
+private fun burstsLabel(min: Float, max: Float): String {
+    val lo = min.roundToInt()
+    val hi = max.roundToInt().coerceAtLeast(lo)
+    if (hi == 0) return "Never"
+    return if (lo == hi) "$lo per 5 min" else "$lo-$hi per 5 min"
+}
+
+/** "Every 3-6 songs". */
+private fun songsLabel(min: Float, max: Float): String {
+    val lo = min.roundToInt().coerceAtLeast(1)
+    val hi = max.roundToInt().coerceAtLeast(lo)
+    return if (lo == hi) "Every $lo songs" else "Every $lo-$hi songs"
+}
+
+/** "-6 dB", "+3 dB", "Flat". */
+private fun dbLabel(db: Float): String {
+    val rounded = db.roundToInt()
+    return when {
+        rounded == 0 -> "Flat"
+        rounded > 0 -> "+$rounded dB"
+        else -> "$rounded dB"
+    }
+}
+
 // ---------------------------------------------------------------------------
 // UI - landscape-only. Left column: faceplate + transport + setup. Right
 // column: station grid. Faceplate content varies per theme.
@@ -173,6 +199,16 @@ fun WjolRadioApp(
     }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var clockText by remember { mutableStateOf(currentTimeString()) }
+
+    // Whether the faceplate is on its mount. Kept in prefs so a unit left
+    // ejected is still ejected next time, the way a real face would be.
+    val appContext = LocalContext.current.applicationContext
+    var faceplateMounted by rememberSaveable {
+        mutableStateOf(
+            appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FACEPLATE_MOUNTED, true)
+        )
+    }
 
     // What's playing comes from the shared engine (same source Android Auto uses).
     val stationIndex = engine.stationIndex
@@ -218,6 +254,12 @@ fun WjolRadioApp(
             hasFolder = treeUri != null,
             loading = loading,
             isPoweredOn = isPoweredOn,
+            isMounted = faceplateMounted,
+            onMountedChange = { mounted ->
+                faceplateMounted = mounted
+                appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_FACEPLATE_MOUNTED, mounted).apply()
+            },
             onOpenSetup = { showSetup = true }
         )
     } else {
@@ -564,7 +606,8 @@ fun SetupScreen(
 
     var staticFx by remember { mutableStateOf(RadioEffects.staticEnabled) }
     var staticVolume by remember { mutableStateOf(RadioEffects.staticVolume) }
-    var staticFreq by remember { mutableStateOf(RadioEffects.staticFrequency) }
+    var staticMinPer5 by remember { mutableStateOf(RadioEffects.staticMinPer5Min.toFloat()) }
+    var staticMaxPer5 by remember { mutableStateOf(RadioEffects.staticMaxPer5Min.toFloat()) }
     var staticMinDur by remember { mutableStateOf(RadioEffects.staticMinDurationSec) }
     var staticMaxDur by remember { mutableStateOf(RadioEffects.staticMaxDurationSec) }
     // Sections start closed so the whole list is visible at a glance; open the
@@ -574,11 +617,25 @@ fun SetupScreen(
     var loFiFx by remember { mutableStateOf(RadioEffects.loFiEnabled) }
     var loFiIntensity by remember { mutableStateOf(RadioEffects.loFiIntensity) }
     var loFiExpanded by remember { mutableStateOf(false) }
-    var commercialsExpanded by remember { mutableStateOf(false) }
+    var loFiPerStationExpanded by remember { mutableStateOf(false) }
+    // Mirrors of the per-station arrays so Compose sees the edits.
+    val loFiStationValues = remember {
+        mutableStateListOf<Float>().apply { addAll(RadioEffects.loFiStationIntensity.toList()) }
+    }
+    val loFiStationCustom = remember {
+        mutableStateListOf<Boolean>().apply { addAll(RadioEffects.loFiStationCustom.toList()) }
+    }
 
-    var commFreq by remember { mutableStateOf(RadioEffects.commercialFrequency) }
+    var commercialsExpanded by remember { mutableStateOf(false) }
+    var commercialsFx by remember { mutableStateOf(RadioEffects.commercialsEnabled) }
+    var commMinSongs by remember { mutableStateOf(RadioEffects.commercialMinSongs.toFloat()) }
+    var commMaxSongs by remember { mutableStateOf(RadioEffects.commercialMaxSongs.toFloat()) }
     var commMaxConsec by remember { mutableStateOf(RadioEffects.commercialMaxConsecutive) }
-    var commVolume by remember { mutableStateOf(RadioEffects.commercialVolume) }
+
+    var toneExpanded by remember { mutableStateOf(false) }
+    var toneFx by remember { mutableStateOf(RadioEffects.toneEnabled) }
+    var bassDb by remember { mutableStateOf(RadioEffects.bassDb) }
+    var trebleDb by remember { mutableStateOf(RadioEffects.trebleDb) }
 
     // ---- Commercial preview player - separate one-off ExoPlayer so auditioning
     // an ad doesn't fight the radio engine's own ExoPlayer instance. While one
@@ -618,6 +675,9 @@ fun SetupScreen(
             previewPlayer.removeListener(listener)
             previewPlayer.release()
             resumeRadioIfNeeded()
+            // Belt and braces: if Setup is closed mid-drag, the hiss preview
+            // must not be left running over the radio.
+            RadioEffects.staticPreview = false
         }
     }
 
@@ -636,6 +696,7 @@ fun SetupScreen(
         radioWasOnBeforePreview = engine.isPoweredOn
         engine.powerOff()
         playingCommercial = song
+        previewPlayer.volume = RadioEffects.COMMERCIAL_VOLUME
         previewPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(song.uri))
         previewPlayer.prepare()
         previewPlayer.play()
@@ -753,16 +814,32 @@ fun SetupScreen(
                         onCheckedChange = { v -> staticFx = v; RadioEffects.setStatic(context, v) }
                     ) {
                         if (staticFx) {
+                            // Dragging this plays hiss continuously over whatever
+                            // is on, so the level can be judged by ear instead of
+                            // by waiting for the next burst.
                             LabeledSlider(
-                                label = "Volume", value = staticVolume, valueRange = 0f..1f,
+                                label = "Volume (drag to hear it)", value = staticVolume, valueRange = 0f..1f,
                                 valueText = "${(staticVolume * 100).toInt()}%",
-                                onValueChange = { v -> staticVolume = v; RadioEffects.setStaticVolume(context, v) },
+                                onValueChange = { v ->
+                                    staticVolume = v
+                                    RadioEffects.setStaticVolume(context, v)
+                                    RadioEffects.staticPreview = true
+                                },
+                                onValueChangeFinished = { RadioEffects.staticPreview = false },
                                 accent = accent, text = text, muted = muted
                             )
-                            LabeledSlider(
-                                label = "Frequency", value = staticFreq, valueRange = 0f..1f,
-                                valueText = "${(staticFreq * 100).toInt()}%",
-                                onValueChange = { v -> staticFreq = v; RadioEffects.setStaticFrequency(context, v) },
+                            LabeledRangeSlider(
+                                label = "How often",
+                                value = staticMinPer5..staticMaxPer5,
+                                valueRange = 0f..8f,
+                                steps = 7,
+                                valueText = burstsLabel(staticMinPer5, staticMaxPer5),
+                                onValueChange = { r ->
+                                    staticMinPer5 = r.start
+                                    staticMaxPer5 = r.endInclusive
+                                    RadioEffects.setStaticMinPer5Min(context, r.start.roundToInt())
+                                    RadioEffects.setStaticMaxPer5Min(context, r.endInclusive.roundToInt())
+                                },
                                 accent = accent, text = text, muted = muted
                             )
                             // One range slider instead of two sliders - min can no
@@ -783,7 +860,7 @@ fun SetupScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(7.dp))
                     SubCard(
                         title = "Lo-Fi Radio Tone", text = text, accent = accent,
                         expanded = loFiExpanded, onExpandToggle = { loFiExpanded = !loFiExpanded },
@@ -791,20 +868,107 @@ fun SetupScreen(
                         onCheckedChange = { v -> loFiFx = v; RadioEffects.setLoFi(context, v) }
                     ) {
                         if (loFiFx) {
+                            val allCustom = loFiStationCustom.all { it }
                             LabeledSlider(
-                                label = "Intensity", value = loFiIntensity, valueRange = 0f..1f,
+                                label = if (allCustom) "Intensity (every station is set below)" else "Intensity",
+                                value = loFiIntensity, valueRange = 0f..1f,
                                 valueText = "${(loFiIntensity * 100).toInt()}%",
+                                enabled = !allCustom,
                                 onValueChange = { v -> loFiIntensity = v; RadioEffects.setLoFiIntensity(context, v) },
+                                accent = accent, text = text, muted = muted
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            // Per-station overrides. A station switched to Custom
+                            // uses its own slider; the rest follow the general one
+                            // above, which greys out once all six are set.
+                            SubCard(
+                                title = "Choose by station", text = text, accent = accent,
+                                expanded = loFiPerStationExpanded,
+                                onExpandToggle = { loFiPerStationExpanded = !loFiPerStationExpanded }
+                            ) {
+                                STATIONS.forEachIndexed { i, station ->
+                                    val custom = loFiStationCustom[i]
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "${station.freq} ${station.name}",
+                                            color = text, fontSize = 12.sp, maxLines = 1,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (custom) accent else Color(0xFF1E293B))
+                                                .clickable {
+                                                    val v = !custom
+                                                    loFiStationCustom[i] = v
+                                                    RadioEffects.setLoFiStationCustom(context, i, v)
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                if (custom) "Custom" else "General",
+                                                color = if (custom) Color.Black else muted,
+                                                fontSize = 11.sp, maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    LabeledSlider(
+                                        label = "",
+                                        value = if (custom) loFiStationValues[i] else loFiIntensity,
+                                        valueRange = 0f..1f,
+                                        valueText =
+                                            "${((if (custom) loFiStationValues[i] else loFiIntensity) * 100).toInt()}%",
+                                        enabled = custom,
+                                        onValueChange = { v ->
+                                            loFiStationValues[i] = v
+                                            RadioEffects.setLoFiStationIntensity(context, i, v)
+                                        },
+                                        accent = accent, text = text, muted = muted
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(7.dp))
+                    SubCard(
+                        title = "Bass & Treble", text = text, accent = accent,
+                        expanded = toneExpanded, onExpandToggle = { toneExpanded = !toneExpanded },
+                        checked = toneFx,
+                        onCheckedChange = { v -> toneFx = v; RadioEffects.setTone(context, v) }
+                    ) {
+                        if (toneFx) {
+                            Text(
+                                "Shapes what leaves the phone - the car's own EQ is out of reach. " +
+                                    "Try bass -6, treble +3 for a dash-speaker sound.",
+                                color = muted, fontSize = 10.sp
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            LabeledSlider(
+                                label = "Bass", value = bassDb, valueRange = -12f..6f,
+                                valueText = dbLabel(bassDb),
+                                onValueChange = { v -> bassDb = v; RadioEffects.setBassDb(context, v) },
+                                accent = accent, text = text, muted = muted
+                            )
+                            LabeledSlider(
+                                label = "Treble", value = trebleDb, valueRange = -6f..12f,
+                                valueText = dbLabel(trebleDb),
+                                onValueChange = { v -> trebleDb = v; RadioEffects.setTrebleDb(context, v) },
                                 accent = accent, text = text, muted = muted
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(7.dp))
                     SubCard(
                         title = "Commercials", text = text, accent = accent,
                         expanded = commercialsExpanded,
-                        onExpandToggle = { commercialsExpanded = !commercialsExpanded }
+                        onExpandToggle = { commercialsExpanded = !commercialsExpanded },
+                        checked = commercialsFx,
+                        onCheckedChange = { v -> commercialsFx = v; RadioEffects.setCommercials(context, v) }
                     ) {
                     Text(
                         "From your song folder \\ Commercials",
@@ -860,10 +1024,21 @@ fun SetupScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    LabeledSlider(
-                        label = "Frequency", value = commFreq, valueRange = 0f..0.5f,
-                        valueText = "${(commFreq * 100).toInt()}%",
-                        onValueChange = { v -> commFreq = v; RadioEffects.setCommercialFrequency(context, v) },
+                    // A break lands after a run of songs somewhere in this range,
+                    // then the count starts over - easier to picture than the old
+                    // per-song percentage roll.
+                    LabeledRangeSlider(
+                        label = "Songs between breaks",
+                        value = commMinSongs..commMaxSongs,
+                        valueRange = 1f..12f,
+                        steps = 10,
+                        valueText = songsLabel(commMinSongs, commMaxSongs),
+                        onValueChange = { r ->
+                            commMinSongs = r.start
+                            commMaxSongs = r.endInclusive
+                            RadioEffects.setCommercialMinSongs(context, r.start.roundToInt())
+                            RadioEffects.setCommercialMaxSongs(context, r.endInclusive.roundToInt())
+                        },
                         accent = accent, text = text, muted = muted
                     )
                     // Label and the 1/2/3 choices share one row instead of stacking.
@@ -895,11 +1070,9 @@ fun SetupScreen(
                             }
                         }
                     }
-                    LabeledSlider(
-                        label = "Volume", value = commVolume, valueRange = 0f..1f,
-                        valueText = "${(commVolume * 100).toInt()}%",
-                        onValueChange = { v -> commVolume = v; RadioEffects.setCommercialVolume(context, v) },
-                        accent = accent, text = text, muted = muted
+                    Text(
+                        "Ads play a little louder than songs, the way they always did.",
+                        color = muted, fontSize = 10.sp, maxLines = 1
                     )
                     }
                 }
@@ -949,7 +1122,10 @@ fun SubCard(
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFF0F172A))
             .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            // 4dp rather than 8: a fourth card (Bass & Treble) joined this
+            // column, and the collapsed stack has to stay inside one screen.
+            // Measured at 891x360dp, four collapsed cards leave a little room.
+            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1106,19 +1282,31 @@ fun LabeledSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     valueText: String,
     onValueChange: (Float) -> Unit,
-    accent: Color, text: Color, muted: Color
+    accent: Color, text: Color, muted: Color,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(label, color = text, fontSize = 12.sp, maxLines = 1)
-            Text(valueText, color = muted, fontSize = 12.sp, maxLines = 1)
+        // An empty label means the value alone carries the row (the per-station
+        // lo-fi sliders, which are named by the row above them).
+        if (label.isNotEmpty() || valueText.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    label,
+                    color = if (enabled) text else muted,
+                    fontSize = 12.sp, maxLines = 1
+                )
+                Text(valueText, color = muted, fontSize = 12.sp, maxLines = 1)
+            }
         }
         Slider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            enabled = enabled,
             valueRange = valueRange,
             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
             modifier = Modifier.fillMaxWidth().height(SLIDER_HEIGHT)
@@ -1134,7 +1322,8 @@ fun LabeledRangeSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     valueText: String,
     onValueChange: (ClosedFloatingPointRange<Float>) -> Unit,
-    accent: Color, text: Color, muted: Color
+    accent: Color, text: Color, muted: Color,
+    steps: Int = 0
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1144,10 +1333,14 @@ fun LabeledRangeSlider(
             Text(label, color = text, fontSize = 12.sp, maxLines = 1)
             Text(valueText, color = muted, fontSize = 12.sp, maxLines = 1)
         }
+        // steps snaps the handles to whole numbers for the counts (songs
+        // between breaks, bursts per five minutes); 0 leaves it continuous
+        // for the burst-length range, which is in fractional seconds.
         RangeSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
+            steps = steps,
             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
             modifier = Modifier.fillMaxWidth().height(SLIDER_HEIGHT)
         )

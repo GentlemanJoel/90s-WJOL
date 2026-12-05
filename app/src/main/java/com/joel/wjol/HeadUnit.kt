@@ -1,8 +1,11 @@
 package com.joel.wjol
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,10 +19,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -96,7 +103,9 @@ private data class GlassStyle(
 
 private fun glassStyleFor(theme: Theme): GlassStyle = when (theme) {
     Theme.HEADUNIT -> GlassStyle(showYear = false, showTrack = false, plateAlwaysBrand = true)
-    else -> GlassStyle(showYear = true, showTrack = true, plateAlwaysBrand = false)
+    // The plate reads 90s WJOL on both faceplates now, because double-tapping
+    // it is what ejects the unit - the gesture needs the same target either way.
+    else -> GlassStyle(showYear = true, showTrack = true, plateAlwaysBrand = true)
 }
 
 /**
@@ -106,6 +115,12 @@ private fun glassStyleFor(theme: Theme): GlassStyle = when (theme) {
  * screen's width and the leftover strips above and below are filled by
  * stretching the picture's own vinyl edges - which makes the seam invisible
  * instead of leaving black bars.
+ *
+ * The faceplate can also be taken off. Double-tap the 90s WJOL plate and it
+ * slides out, leaving the empty mounting cage behind it - the second picture,
+ * shot on the same vinyl at the same size so the dash never moves. Tapping the
+ * cage slides it back in, unpowered, the way a real detachable face behaves.
+ * Ejecting kills the radio, since there is nothing left to control it with.
  */
 @Composable
 fun HeadUnitFaceplate(
@@ -118,9 +133,26 @@ fun HeadUnitFaceplate(
     hasFolder: Boolean,
     loading: Boolean,
     isPoweredOn: Boolean,
+    isMounted: Boolean,
+    onMountedChange: (Boolean) -> Unit,
     onOpenSetup: () -> Unit
 ) {
     val style = glassStyleFor(theme)
+
+    // The car can turn the radio on without touching the phone. A playing
+    // radio with its face off would be a state no real unit can be in, so the
+    // faceplate goes back on by itself in that case.
+    LaunchedEffect(isPoweredOn) {
+        if (isPoweredOn && !isMounted) onMountedChange(true)
+    }
+
+    // 0 = fully out of the slot, 1 = seated. Everything the faceplate draws
+    // fades and slides on this one value.
+    val seated by animateFloatAsState(
+        targetValue = if (isMounted) 1f else 0f,
+        animationSpec = tween(durationMillis = 260),
+        label = "faceplateSeated"
+    )
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -142,16 +174,36 @@ fun HeadUnitFaceplate(
             )
         }
 
+        // The empty cage sits underneath at all times; the faceplate is drawn
+        // over it and fades out of the way when ejected.
         Image(
-            painter = painterResource(R.drawable.headunit_on),
+            painter = painterResource(R.drawable.headunit_off_mount),
             contentDescription = null,
             contentScale = ContentScale.FillBounds,
             modifier = Modifier.offset(y = top).size(drawnW, drawnH)
         )
 
+        if (seated > 0.01f) {
+            Image(
+                painter = painterResource(R.drawable.headunit_on),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .offset(x = drawnW * 0.05f * (1f - seated), y = top)
+                    .size(drawnW, drawnH)
+                    .alpha(seated)
+            )
+        }
+
         fun spot(s: HeadUnitArt.Spot): Modifier = Modifier
             .offset(x = drawnW * s.l, y = top + drawnH * s.t)
             .size(drawnW * s.w, drawnH * s.h)
+
+        // ---- Ejected: the only thing that works is putting it back on ----
+        if (!isMounted) {
+            Box(spot(HeadUnitArt.UNIT).clickable { onMountedChange(true) })
+            return@BoxWithConstraints
+        }
 
         // ---- Off: darken the unit, kill the display, dim the power ring ----
         if (!isPoweredOn) {
@@ -266,8 +318,19 @@ fun HeadUnitFaceplate(
         Box(spot(HeadUnitArt.POWER).clip(CircleShape).clickable { engine.togglePower() })
         Box(spot(HeadUnitArt.KNOB).clip(CircleShape).clickable { onOpenSetup() })
 
-        // ---- Station badge on the blank plate ----
-        Box(spot(HeadUnitArt.PLATE), contentAlignment = Alignment.Center) {
+        // ---- The 90s WJOL plate. Double-tap it to take the faceplate off;
+        // the radio goes with it, since nothing is left to work it. ----
+        Box(
+            spot(HeadUnitArt.PLATE).pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        engine.powerOff()
+                        onMountedChange(false)
+                    }
+                )
+            },
+            contentAlignment = Alignment.Center
+        ) {
             Text(
                 text = if (style.plateAlwaysBrand || !isPoweredOn) "90s WJOL"
                        else STATIONS[stationIndex].name.uppercase(),
