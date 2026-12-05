@@ -5,7 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -35,6 +38,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
 // The photo faceplate.
@@ -92,21 +98,69 @@ private val LCD_BRIGHT = Color(0xFF8CFF96)
 private val LCD_DIM = Color(0xFF50B95F)
 
 /**
- * What each photo theme puts on the glass. Faceplate 1 (the default) keeps only
- * the station, the way a real set that had no RDS would, and leaves the brand
- * sitting in the top-right window. Faceplate 2 shows everything the radio knows.
+ * What each photo theme puts on the glass.
+ *
+ * Faceplate 1 (the default) shows the frequency and the station's **call
+ * letters**, the way a set with no RDS would once you knew the dial.
+ * Faceplate 2 is the same glass with the genre on the second line instead.
+ * Faceplate 3 shows everything the radio knows. The plate in the top-right
+ * window always reads 90s WJOL on all three, because double-tapping it is
+ * what ejects the unit - the gesture needs the same target either way.
  */
 private data class GlassStyle(
     val showYear: Boolean,
     val showTrack: Boolean,
-    val plateAlwaysBrand: Boolean
+    val useCallLetters: Boolean
 )
 
 private fun glassStyleFor(theme: Theme): GlassStyle = when (theme) {
-    Theme.HEADUNIT -> GlassStyle(showYear = false, showTrack = false, plateAlwaysBrand = true)
-    // The plate reads 90s WJOL on both faceplates now, because double-tapping
-    // it is what ejects the unit - the gesture needs the same target either way.
-    else -> GlassStyle(showYear = true, showTrack = true, plateAlwaysBrand = true)
+    Theme.HEADUNIT_CALL ->
+        GlassStyle(showYear = false, showTrack = false, useCallLetters = true)
+    Theme.HEADUNIT ->
+        GlassStyle(showYear = false, showTrack = false, useCallLetters = false)
+    else ->
+        GlassStyle(showYear = true, showTrack = true, useCallLetters = false)
+}
+
+/** How long an arrow has to be held before it stops being a tap and starts seeking. */
+private const val SEEK_HOLD_MS = 350L
+
+/**
+ * Tap steps one station; press and hold rolls the dial instead, and letting
+ * go drops onto whatever is nearest. Written as a raw pointer loop rather
+ * than detectTapGestures because that one releases its press scope as soon as
+ * the long-press timer fires, which would end the scan while the finger is
+ * still down.
+ */
+private fun Modifier.seekButton(
+    engine: RadioEngine,
+    context: android.content.Context,
+    direction: Int
+): Modifier = this.pointerInput(direction) {
+    coroutineScope {
+        val scope = this
+        awaitPointerEventScope {
+            while (true) {
+                awaitFirstDown(requireUnconsumed = false)
+                var scanning = false
+                val holdJob = scope.launch {
+                    delay(SEEK_HOLD_MS)
+                    scanning = true
+                    engine.startScan(direction)
+                }
+                val up = waitForUpOrCancellation()
+                holdJob.cancel()
+                if (scanning) {
+                    engine.stopScan()
+                } else if (up != null) {
+                    // A null here means the gesture was cancelled rather than
+                    // released, which should not count as a press.
+                    Sfx.click(context)
+                    engine.stepStation(direction)
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -146,6 +200,12 @@ fun HeadUnitFaceplate(
     // faceplate goes back on by itself in that case.
     LaunchedEffect(isPoweredOn) {
         if (isPoweredOn && !isMounted) onMountedChange(true)
+    }
+
+    // If the screen goes away with a finger still on a seek button, the scan
+    // would otherwise be left running with nothing to end it.
+    DisposableEffect(Unit) {
+        onDispose { engine.cancelScan() }
     }
 
     // 0 = fully out of the slot, 1 = seated. Everything the faceplate draws
@@ -229,6 +289,16 @@ fun HeadUnitFaceplate(
         if (isPoweredOn) {
             val density = LocalDensity.current
             val lcdH = drawnH * HeadUnitArt.LCD.h
+            // While seeking, the glass shows the dial rolling rather than the
+            // station it left behind.
+            val scanning = engine.scanActive
+            val station = STATIONS[stationIndex]
+            val freqLine = if (scanning) engine.scanFreqText else station.freq
+            val secondLine = when {
+                scanning -> "SEEKING"
+                style.useCallLetters -> station.call
+                else -> station.name.uppercase()
+            }
             Column(
                 modifier = spot(HeadUnitArt.LCD).padding(
                     horizontal = lcdH * 0.10f,
@@ -240,7 +310,7 @@ fun HeadUnitFaceplate(
                 if (style.showTrack) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = STATIONS[stationIndex].freq,
+                            text = freqLine,
                             color = LCD_BRIGHT,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -260,7 +330,7 @@ fun HeadUnitFaceplate(
                         }
                     }
                     Text(
-                        text = STATIONS[stationIndex].name.uppercase(),
+                        text = secondLine,
                         color = LCD_BRIGHT,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -268,7 +338,8 @@ fun HeadUnitFaceplate(
                         maxLines = 1
                     )
                     MarqueeLine(
-                        text = headUnitStatus(hasFolder, loading, currentSong, isCommercial),
+                        text = if (scanning) "SEEKING..."
+                               else headUnitStatus(hasFolder, loading, currentSong, isCommercial),
                         color = LCD_DIM,
                         fontSize = with(density) { (lcdH * 0.13f).toSp() }
                     )
@@ -276,7 +347,7 @@ fun HeadUnitFaceplate(
                     // Station only, centred on the glass and sized up to use the
                     // room the year and track line used to take.
                     Text(
-                        text = STATIONS[stationIndex].freq,
+                        text = freqLine,
                         color = LCD_BRIGHT,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -284,7 +355,7 @@ fun HeadUnitFaceplate(
                         maxLines = 1
                     )
                     Text(
-                        text = STATIONS[stationIndex].name.uppercase(),
+                        text = secondLine,
                         color = LCD_BRIGHT,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -320,9 +391,9 @@ fun HeadUnitFaceplate(
             }
         }
 
-        // ---- Station up / down, power, and the knob that opens Setup ----
-        Box(spot(HeadUnitArt.PREV).clickable { Sfx.click(context); engine.stepStation(-1) })
-        Box(spot(HeadUnitArt.NEXT).clickable { Sfx.click(context); engine.stepStation(1) })
+        // ---- Station up / down (hold to seek), power, and the Setup knob ----
+        Box(spot(HeadUnitArt.PREV).seekButton(engine, context, -1))
+        Box(spot(HeadUnitArt.NEXT).seekButton(engine, context, 1))
         Box(
             spot(HeadUnitArt.POWER).clip(CircleShape)
                 .clickable { Sfx.click(context); engine.togglePower() }
@@ -347,8 +418,7 @@ fun HeadUnitFaceplate(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = if (style.plateAlwaysBrand || !isPoweredOn) "90s WJOL"
-                       else STATIONS[stationIndex].name.uppercase(),
+                text = "90s WJOL",
                 color = if (isPoweredOn) LCD_DIM else Color(0xFF3E4745),
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,

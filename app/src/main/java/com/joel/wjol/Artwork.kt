@@ -48,7 +48,11 @@ object Artwork {
         val key = "$index|$year|${theme.name}|$isAd"
         synchronized(cache) { cache[key]?.let { return it } }
         val bytes = try {
-            if (theme.isPhoto) renderPhoto(context, station, index, year, isAd, showYear = theme != Theme.HEADUNIT)
+            if (theme.isPhoto) renderPhoto(
+                context, station, index, year, isAd,
+                showYear = theme == Theme.HEADUNIT2,
+                useCallLetters = theme == Theme.HEADUNIT_CALL
+            )
             else render(station, index, year, theme, isAd)
         } catch (_: Throwable) {
             // A missing or unreadable picture should never stop playback.
@@ -120,7 +124,8 @@ object Artwork {
         index: Int,
         year: String,
         isAd: Boolean,
-        showYear: Boolean
+        showYear: Boolean,
+        useCallLetters: Boolean
     ): ByteArray? {
         ensureParts(context)
         val stripBmp = strip ?: return null
@@ -168,8 +173,9 @@ object Artwork {
 
         paint.textAlign = Paint.Align.LEFT
         paint.color = LCD_BRIGHT
-        fitText(paint, station.name.uppercase(), inner, glass.height() * 0.20f)
-        canvas.drawText(station.name.uppercase(), glass.left + pad, glass.top + glass.height() * 0.66f, paint)
+        val secondLine = if (useCallLetters) station.call else station.name.uppercase()
+        fitText(paint, secondLine, inner, glass.height() * 0.20f)
+        canvas.drawText(secondLine, glass.left + pad, glass.top + glass.height() * 0.66f, paint)
 
         paint.color = LCD_SOFT
         val line = if (isAd) "AD BREAK" else "90s WJOL"
@@ -232,7 +238,7 @@ object Artwork {
                 fitText(paint, station.freq, maxTextWidth, 170f)
                 canvas.drawText(station.freq, cx, lcd.centerY() + paint.textSize * 0.36f, paint)
             }
-            Theme.ALPINE, Theme.PANASONIC, Theme.HEADUNIT, Theme.HEADUNIT2 -> {
+            Theme.ALPINE, Theme.PANASONIC, Theme.HEADUNIT, Theme.HEADUNIT2, Theme.HEADUNIT_CALL -> {
                 paint.typeface = mono
                 paint.color = freqColor
                 fitText(paint, station.freq, maxTextWidth, 128f)

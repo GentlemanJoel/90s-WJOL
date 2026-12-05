@@ -1,11 +1,18 @@
-# 90s WJOL - v2.3.0
+# 90s WJOL - v2.4.0
 
 A 90s car-radio simulator. Press a station button, it joins a random song already
 "in progress" (random seek-in), plays to the end, then auto-advances to another
 random song from the same station. No song-skip control - only station presets
 and prev/next station, matching real radio.
 
-**New in v2.3.0:** sound effects - a crackle on power on/off, a brief static
+**New in v2.4.0:** the dial has been renumbered and every station has call
+letters (98.5 WKIX, 102.7 WFLY, 99.1 WXRX, 89.7 WFLN, 95.7 WJAM, 97.9 WFLO),
+with a new call-letter faceplate as the default. **Hold** an arrow instead of
+tapping it and the dial rolls under a wash of static until you let go, when
+it drops onto the nearest station. Commercials are about 6 dB louder than
+songs now instead of 2. Static is set as a share of airtime ("4-10% of the
+time") with a loudness range rather than one fixed level.
+**In v2.3.0:** sound effects - a crackle on power on/off, a brief static
 blip on station change, and a subtle click on the main controls - a "Check for
 update" button in Setup, a new app icon built from the "90s WJOL" badge art,
 and a second Setup polish pass (two-tone audio cards, a narrower left column,
@@ -31,8 +38,8 @@ Pushing to `main` triggers `.github/workflows/android-build.yml` automatically.
 
 1. Go to the repo's **Actions** tab.
 2. Wait for the "Build 90s WJOL APK" run to go green (a few minutes).
-3. Open the run → **Artifacts** → download `90sWJOL-v2.3.0`.
-4. Unzip it - you'll have `90sWJOL-v2.3.0.apk`.
+3. Open the run → **Artifacts** → download `90sWJOL-v2.4.0`.
+4. Unzip it - you'll have `90sWJOL-v2.4.0.apk`.
 
 To trigger a build without pushing: Actions tab → "Build 90s WJOL APK" → **Run workflow**.
 
@@ -102,17 +109,40 @@ to Country and you land further into whatever Country "would have" played in
 the meantime. First time you tune a station (or switch years) it's a fresh
 random join.
 
+## Stations
+
+| Preset | Dial | Call | Genre |
+|---|---|---|---|
+| 1 | 98.5 | WKIX | Country |
+| 2 | 102.7 | WFLY | Pop |
+| 3 | 99.1 | WXRX | Alt Rock |
+| 4 | 89.7 | WFLN | Grunge |
+| 5 | 95.7 | WJAM | R&B |
+| 6 | 97.9 | WFLO | Hip-Hop |
+
+The numbers and call letters are cosmetic - the folder names on disk are
+unchanged, so renumbering the dial never touches the song library.
+
+## Seek
+
+A **tap** on an arrow steps one station, as before. **Holding** one rolls the
+dial instead: the frequency climbs or falls with static over the top, and
+letting go drops onto whichever station is nearest to where you stopped. The
+band runs from 66.6 to 107.9 and doesn't wrap.
+
 ## Faceplates
 
-Two faceplates, selectable in **SETUP** (the car artwork follows the same theme).
-Same photo, same controls - they differ only in what the glass shows:
+Three faceplates, selectable in **SETUP** (the car artwork follows the same
+theme). Same photo, same controls - they differ only in what the glass shows:
 
 - **Faceplate 1 (default)** - a photo of a car stereo filling the screen, with the real
   controls sitting on the pictured ones. The six pictured preset buttons are the
-  six stations, the arrows change station, the round button is power, and
-  **pressing the volume knob opens Setup**. The glass shows only the station
-  number and genre, and the top-right window always reads 90s WJOL.
-- **Faceplate 2** - the same picture and controls, but the glass shows everything:
+  six stations, the arrows change station (hold to seek), the round button is
+  power, and **pressing the volume knob opens Setup**. The glass shows the
+  frequency and the station's **call letters**, and the top-right window
+  always reads 90s WJOL.
+- **Faceplate 2** - the same glass with the genre on the second line instead.
+- **Faceplate 3** - the same picture and controls, but the glass shows everything:
   frequency, year, station name and a scrolling artist/song line.
 
 Either one comes off: **double-tap the 90s WJOL plate** to eject the faceplate

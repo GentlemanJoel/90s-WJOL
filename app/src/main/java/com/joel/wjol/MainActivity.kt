@@ -152,13 +152,17 @@ private fun currentTimeString(): String =
 private fun durationLabel(seconds: Float): String =
     if (seconds >= 60f) "60.0s" else "%.1f".format(seconds) + "s"
 
-/** "1-3 per 5 min", or "Never" when the range sits at zero. */
-private fun burstsLabel(min: Float, max: Float): String {
+/** "6-12% of the time", or "Never" when the range sits at zero. */
+private fun coverageLabel(min: Float, max: Float): String {
     val lo = min.roundToInt()
     val hi = max.roundToInt().coerceAtLeast(lo)
     if (hi == 0) return "Never"
-    return if (lo == hi) "$lo per 5 min" else "$lo-$hi per 5 min"
+    return if (lo == hi) "$lo% of the time" else "$lo-$hi% of the time"
 }
+
+/** "20% - 45%" for the loudness range a burst can land in. */
+private fun volumeRangeLabel(min: Float, max: Float): String =
+    "${(min * 100).roundToInt()}% - ${(max * 100).roundToInt()}%"
 
 /** "Every 3-6 songs". */
 private fun songsLabel(min: Float, max: Float): String {
@@ -354,7 +358,7 @@ fun WjolRadioApp(
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            STATIONS.chunked(3).forEach { row ->
+            STATIONS.take(VISIBLE_STATIONS).chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -473,9 +477,9 @@ fun Faceplate(
                         Text(text = "YEAR $year", color = muted, fontSize = 12.sp)
                     }
                 }
-                // HEADUNIT never reaches here (it draws its own full screen),
-                // but it shares Alpine's look if it ever does.
-                Theme.ALPINE, Theme.HEADUNIT, Theme.HEADUNIT2 -> {
+                // The photo faceplates never reach here (they draw their own
+                // full screen), but they share Alpine's look if they ever do.
+                Theme.ALPINE, Theme.HEADUNIT, Theme.HEADUNIT2, Theme.HEADUNIT_CALL -> {
                     Column(
                         verticalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxSize()
@@ -604,9 +608,10 @@ fun SetupScreen(
     val context = LocalContext.current
 
     var staticFx by remember { mutableStateOf(RadioEffects.staticEnabled) }
-    var staticVolume by remember { mutableStateOf(RadioEffects.staticVolume) }
-    var staticMinPer5 by remember { mutableStateOf(RadioEffects.staticMinPer5Min.toFloat()) }
-    var staticMaxPer5 by remember { mutableStateOf(RadioEffects.staticMaxPer5Min.toFloat()) }
+    var staticMinVol by remember { mutableStateOf(RadioEffects.staticMinVolume) }
+    var staticMaxVol by remember { mutableStateOf(RadioEffects.staticMaxVolume) }
+    var staticMinCov by remember { mutableStateOf(RadioEffects.staticMinCoveragePct.toFloat()) }
+    var staticMaxCov by remember { mutableStateOf(RadioEffects.staticMaxCoveragePct.toFloat()) }
     var staticMinDur by remember { mutableStateOf(RadioEffects.staticMinDurationSec) }
     var staticMaxDur by remember { mutableStateOf(RadioEffects.staticMaxDurationSec) }
     // Sections start closed so the whole list is visible at a glance; open the
@@ -618,11 +623,17 @@ fun SetupScreen(
     var loFiExpanded by remember { mutableStateOf(false) }
     var loFiPerStationExpanded by remember { mutableStateOf(false) }
     // Mirrors of the per-station arrays so Compose sees the edits.
+    // Visible stations only - the hidden one plays nothing but static, so a
+    // lo-fi setting for it would be meaningless.
     val loFiStationValues = remember {
-        mutableStateListOf<Float>().apply { addAll(RadioEffects.loFiStationIntensity.toList()) }
+        mutableStateListOf<Float>().apply {
+            addAll(RadioEffects.loFiStationIntensity.toList().take(VISIBLE_STATIONS))
+        }
     }
     val loFiStationCustom = remember {
-        mutableStateListOf<Boolean>().apply { addAll(RadioEffects.loFiStationCustom.toList()) }
+        mutableStateListOf<Boolean>().apply {
+            addAll(RadioEffects.loFiStationCustom.toList().take(VISIBLE_STATIONS))
+        }
     }
 
     var commercialsExpanded by remember { mutableStateOf(false) }
@@ -845,32 +856,40 @@ fun SetupScreen(
                         onCheckedChange = { v -> staticFx = v; RadioEffects.setStatic(context, v) }
                     ) {
                         if (staticFx) {
-                            // Dragging this plays hiss continuously over whatever
-                            // is on, so the level can be judged by ear instead of
-                            // by waiting for the next burst.
-                            LabeledSlider(
-                                label = "Volume (drag to hear it)", value = staticVolume, valueRange = 0f..1f,
-                                valueText = "${(staticVolume * 100).toInt()}%",
+                            // Each burst lands somewhere inside this range, so the
+                            // interference doesn't always arrive at one level.
+                            // Dragging plays hiss continuously at the loud end, so
+                            // the worst case can be judged by ear.
+                            LabeledRangeSlider(
+                                label = "Volume (drag to hear it)",
+                                value = staticMinVol..staticMaxVol,
+                                valueRange = 0f..1f,
                                 steps = 19,
-                                onValueChange = { v ->
-                                    staticVolume = v
-                                    RadioEffects.setStaticVolume(context, v)
+                                valueText = volumeRangeLabel(staticMinVol, staticMaxVol),
+                                onValueChange = { r ->
+                                    staticMinVol = r.start
+                                    staticMaxVol = r.endInclusive
+                                    RadioEffects.setStaticMinVolume(context, r.start)
+                                    RadioEffects.setStaticMaxVolume(context, r.endInclusive)
                                     RadioEffects.staticPreview = true
                                 },
                                 onValueChangeFinished = { RadioEffects.staticPreview = false },
                                 accent = accent, text = text, muted = muted
                             )
+                            // A share of airtime rather than a burst count: the
+                            // burst length below decides whether that share turns
+                            // into a few long hits or a lot of short ones.
                             LabeledRangeSlider(
-                                label = "How often",
-                                value = staticMinPer5..staticMaxPer5,
-                                valueRange = 0f..8f,
-                                steps = 7,
-                                valueText = burstsLabel(staticMinPer5, staticMaxPer5),
+                                label = "Static time",
+                                value = staticMinCov..staticMaxCov,
+                                valueRange = 0f..30f,
+                                steps = 14,
+                                valueText = coverageLabel(staticMinCov, staticMaxCov),
                                 onValueChange = { r ->
-                                    staticMinPer5 = r.start
-                                    staticMaxPer5 = r.endInclusive
-                                    RadioEffects.setStaticMinPer5Min(context, r.start.roundToInt())
-                                    RadioEffects.setStaticMaxPer5Min(context, r.endInclusive.roundToInt())
+                                    staticMinCov = r.start
+                                    staticMaxCov = r.endInclusive
+                                    RadioEffects.setStaticMinCoverage(context, r.start.roundToInt())
+                                    RadioEffects.setStaticMaxCoverage(context, r.endInclusive.roundToInt())
                                 },
                                 accent = accent, text = text, muted = muted
                             )
@@ -919,14 +938,14 @@ fun SetupScreen(
                                 expanded = loFiPerStationExpanded,
                                 onExpandToggle = { loFiPerStationExpanded = !loFiPerStationExpanded }
                             ) {
-                                STATIONS.forEachIndexed { i, station ->
+                                STATIONS.take(VISIBLE_STATIONS).forEachIndexed { i, station ->
                                     val custom = loFiStationCustom[i]
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            "${station.freq} ${station.name}",
+                                            "${station.freq} ${station.call}",
                                             color = text, fontSize = 12.sp, maxLines = 1,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -1375,7 +1394,8 @@ fun LabeledRangeSlider(
     valueText: String,
     onValueChange: (ClosedFloatingPointRange<Float>) -> Unit,
     accent: Color, text: Color, muted: Color,
-    steps: Int = 0
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1391,6 +1411,7 @@ fun LabeledRangeSlider(
         RangeSlider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             steps = steps,
             colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),

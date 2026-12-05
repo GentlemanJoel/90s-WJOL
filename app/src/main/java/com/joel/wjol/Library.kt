@@ -6,18 +6,39 @@ import androidx.documentfile.provider.DocumentFile
 import java.util.concurrent.ConcurrentHashMap
 
 // ---------------------------------------------------------------------------
-// Stations. Frequencies are cosmetic. `folder` is what maps to disk.
+// Stations. Frequencies and call letters are cosmetic. `folder` is the only
+// field that maps to disk, and it has not changed - renumbering the dial
+// leaves the song library exactly where it is.
 // ---------------------------------------------------------------------------
-data class Station(val freq: String, val name: String, val folder: String)
+data class Station(val freq: String, val name: String, val folder: String, val call: String)
 
 val STATIONS = listOf(
-    Station("92.3", "Country", "Country"),
-    Station("94.7", "Pop", "Pop"),
-    Station("98.1", "Alt Rock", "Alternative Rock"),
-    Station("101.5", "Grunge", "Grunge"),
-    Station("104.9", "R&B", "R&B"),
-    Station("107.3", "Hip-Hop", "Hip-Hop"),
+    Station("98.5", "Country", "Country", "WKIX"),
+    Station("102.7", "Pop", "Pop", "WFLY"),
+    Station("99.1", "Alt Rock", "Alternative Rock", "WXRX"),
+    Station("89.7", "Grunge", "Grunge", "WFLN"),
+    Station("95.7", "R&B", "R&B", "WJAM"),
+    Station("97.9", "Hip-Hop", "Hip-Hop", "WFLO"),
+
+    // Hidden. No preset button, no entry in Setup, nothing in Android Auto's
+    // station list, and the arrow buttons step straight past it. The only way
+    // to it is to hold the seek button down and ride the dial off the bottom
+    // of the band. It carries no songs and no commercials - just dead air.
+    Station("66.6", "All Michael All The Time", "", "WHEL"),
 )
+
+/** How many stations have preset buttons. The hidden one sits past the end. */
+const val VISIBLE_STATIONS = 6
+
+/** Index of the hidden station in [STATIONS]. */
+const val HIDDEN_STATION = 6
+
+/** The hidden station carries no folder, so it can never load songs. */
+val Station.isHidden: Boolean get() = folder.isEmpty()
+
+/** Dial limits for the seek scan. The hidden station is the floor of the band. */
+const val BAND_TOP = 107.9
+const val BAND_BOTTOM = 66.6
 
 val YEARS: List<String> = (1990..1999).map { it.toString() }
 
@@ -28,22 +49,25 @@ enum class Theme(val label: String, val settingsLabel: String) {
     ECONOBOX("Econobox", "•"),
 
     /**
-     * Photo faceplate, stripped-back glass: station and genre only - no year,
-     * no artist or song - and the plate always reads 90s WJOL. The default.
-     * Unlike the four drawn themes, this one replaces the whole phone screen
-     * with the head unit picture and puts the real controls on top of the
-     * pictured buttons (see HeadUnit.kt). Press the volume knob for Setup.
+     * Photo faceplate, stripped-back glass: frequency and **call letters** -
+     * no genre, no year, no artist or song. The default. Unlike the four
+     * drawn themes, this one replaces the whole phone screen with the head
+     * unit picture and puts the real controls on top of the pictured buttons
+     * (see HeadUnit.kt). Press the volume knob for Setup.
      */
-    HEADUNIT("Faceplate 1", "SETUP"),
+    HEADUNIT_CALL("Faceplate 1", "SETUP"),
+
+    /** Same picture and glass, but the second line is the genre. */
+    HEADUNIT("Faceplate 2", "SETUP"),
 
     /**
      * Same picture, full glass: frequency, year, station and the scrolling
      * artist/song line.
      */
-    HEADUNIT2("Faceplate 2", "SETUP");
+    HEADUNIT2("Faceplate 3", "SETUP");
 
     /** True for themes drawn as a full-screen picture rather than the standard layout. */
-    val isPhoto: Boolean get() = this == HEADUNIT || this == HEADUNIT2
+    val isPhoto: Boolean get() = this == HEADUNIT || this == HEADUNIT2 || this == HEADUNIT_CALL
 
     /**
      * Only the photo faceplates are offered in Setup now. The four drawn ones
@@ -53,7 +77,7 @@ enum class Theme(val label: String, val settingsLabel: String) {
     val selectable: Boolean get() = isPhoto
 
     companion object {
-        val DEFAULT = HEADUNIT
+        val DEFAULT = HEADUNIT_CALL
 
         /** Selectable themes, in the order Setup lists them. */
         val choices: List<Theme> get() = values().filter { it.selectable }
@@ -67,6 +91,8 @@ const val KEY_THEME = "theme"
 const val KEY_STATION = "station"
 /** Whether the photo faceplate is sitting on its mount, or has been ejected. */
 const val KEY_FACEPLATE_MOUNTED = "faceplate_mounted"
+/** One-time flag: moves an existing install onto the new call-letter default. */
+const val KEY_FACEPLATE_CALL_MIGRATED = "faceplate_call_migrated"
 const val COMMERCIALS_FOLDER = "Commercials"
 const val DEFAULT_YEAR = "1995"
 /** Where the "Check for update" button in Setup sends you. */
@@ -75,7 +101,20 @@ const val GITHUB_ACTIONS_URL = "https://github.com/GentlemanJoel/90s-WJOL/action
 data class Song(val uri: Uri, val artist: String, val title: String)
 
 fun savedTheme(context: Context): Theme {
-    val name = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_THEME, null)
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // The call-letter faceplate arrived as the new Faceplate 1. An install
+    // that already had a faceplate saved would otherwise keep the old one and
+    // never see it, so it is moved across once and left alone after that.
+    if (!prefs.getBoolean(KEY_FACEPLATE_CALL_MIGRATED, false)) {
+        prefs.edit()
+            .putBoolean(KEY_FACEPLATE_CALL_MIGRATED, true)
+            .putString(KEY_THEME, Theme.DEFAULT.name)
+            .apply()
+        return Theme.DEFAULT
+    }
+
+    val name = prefs.getString(KEY_THEME, null)
     // A theme saved before it stopped being offered falls back to the default,
     // rather than leaving the phone on a faceplate Setup can no longer show.
     return Theme.values().firstOrNull { it.name == name && it.selectable } ?: Theme.DEFAULT

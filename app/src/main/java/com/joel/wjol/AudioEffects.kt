@@ -9,9 +9,11 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import java.nio.ByteBuffer
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 import kotlin.random.Random
 
 // ---------------------------------------------------------------------------
@@ -49,28 +51,51 @@ object RadioEffects {
     }
 
     /** True while every station carries its own setting - the general slider then does nothing. */
-    fun allStationsCustom(): Boolean = loFiStationCustom.all { it }
+    fun allStationsCustom(): Boolean = (0 until VISIBLE_STATIONS).all { loFiStationCustom[it] }
 
-    // 0f..1f - how loud the noise burst is mixed in (additive overlay, so
-    // the song stays audible underneath even at high settings).
-    @Volatile var staticVolume: Float = 0.3f
+    // 0f..1f - how loud a noise burst is mixed in (additive overlay, so the
+    // song stays audible underneath). Each burst draws its own level between
+    // these two, so the interference doesn't arrive at one fixed loudness.
+    @Volatile var staticMinVolume: Float = 0.2f
+    @Volatile var staticMaxVolume: Float = 0.45f
 
     /**
      * Set while the Static volume slider is being dragged in Setup. Hiss then
      * plays continuously instead of waiting for its next scheduled burst, so
-     * the level can be heard against the song that's playing.
+     * the level can be heard against the song that's playing. It previews at
+     * the **loudest** end of the range, which is the one worth judging.
      */
     @Volatile var staticPreview: Boolean = false
 
-    // Static is scheduled by count, not by probability: somewhere between these
-    // two many bursts land in every five minutes of playback, at random points.
-    // "At least once, no more than three times" reads more usefully than a
-    // percentage when you're deciding how beaten-up the signal should sound.
-    @Volatile var staticMinPer5Min: Int = 1
-    @Volatile var staticMaxPer5Min: Int = 3
+    /**
+     * Static is scheduled as a share of airtime, not as a burst count: in
+     * every five minutes of playback, somewhere between these two percentages
+     * of the time is static. How many bursts that works out to falls out of
+     * the burst length below, which is the way it actually behaves on a weak
+     * signal - a budget of interference, chopped up at random.
+     */
+    @Volatile var staticMinCoveragePct: Int = 4
+    @Volatile var staticMaxCoveragePct: Int = 10
 
     @Volatile var staticMinDurationSec: Float = 0.3f
     @Volatile var staticMaxDurationSec: Float = 2.5f
+
+    /**
+     * Set while the seek button is held. The static processor ducks whatever
+     * is playing right down and runs noise over the top, so riding the dial
+     * sounds like riding the dial.
+     */
+    @Volatile var scanning: Boolean = false
+
+    /**
+     * Set while the hidden station is tuned. There is no programme material
+     * at all there - the player loops silence and this fills it with static,
+     * loud, whether or not Static Interference is switched on in Setup.
+     */
+    @Volatile var deadAir: Boolean = false
+
+    /** True while a commercial is on air, so the boost stage knows to engage. */
+    @Volatile var commercialPlaying: Boolean = false
 
     // Commercials: a break lands after a run of songs somewhere between these
     // two, then the count restarts. Up to maxConsecutive spots play per break.
@@ -79,12 +104,20 @@ object RadioEffects {
     @Volatile var commercialMaxConsecutive: Int = 1
 
     /**
-     * Commercials are louder than songs, the way they always were on real radio.
-     * The player cannot go above 1.0, so the gap is made by sitting songs a
-     * little below full scale and letting ads have all of it.
+     * Commercials are louder than songs, the way they always were on real
+     * radio - and the gap has to be big enough to actually notice in a moving
+     * car. It is made in two places, because the player alone cannot go above
+     * full scale:
+     *  - songs sit a little under full scale (about 2.9 dB down),
+     *  - and an ad gets a further boost in the audio chain itself, soft-
+     *    limited so the extra level never hard-clips (see CommercialGainProcessor).
+     * Together that is roughly a 6 dB jump, which is unmistakable without
+     * dropping the songs so far that the car's volume knob has to make it up.
      */
-    const val SONG_VOLUME = 0.82f
+    const val SONG_VOLUME = 0.72f
     const val COMMERCIAL_VOLUME = 1.0f
+    /** Extra gain applied to an ad inside the chain, on top of the volume gap. */
+    const val COMMERCIAL_BOOST_DB = 3.5
 
     // Tone: shelf trims applied last in the chain, after static and lo-fi, so
     // they shape everything the car hears. Bass cut is the point of them - a
@@ -100,9 +133,10 @@ object RadioEffects {
     private const val KEY_LOFI_INTENSITY = "fx_lofi_intensity"
     private const val KEY_LOFI_STATION_INTENSITY = "fx_lofi_st_i_"
     private const val KEY_LOFI_STATION_CUSTOM = "fx_lofi_st_c_"
-    private const val KEY_STATIC_VOLUME = "fx_static_volume"
-    private const val KEY_STATIC_MIN_PER_5 = "fx_static_min_per5"
-    private const val KEY_STATIC_MAX_PER_5 = "fx_static_max_per5"
+    private const val KEY_STATIC_MIN_VOLUME = "fx_static_min_volume"
+    private const val KEY_STATIC_MAX_VOLUME = "fx_static_max_volume"
+    private const val KEY_STATIC_MIN_COVERAGE = "fx_static_min_coverage"
+    private const val KEY_STATIC_MAX_COVERAGE = "fx_static_max_coverage"
     private const val KEY_STATIC_MIN_DUR = "fx_static_min_dur"
     private const val KEY_STATIC_MAX_DUR = "fx_static_max_dur"
     private const val KEY_COMM_MIN_SONGS = "fx_comm_min_songs"
@@ -122,9 +156,10 @@ object RadioEffects {
             loFiStationIntensity[i] = p.getFloat("$KEY_LOFI_STATION_INTENSITY$i", loFiIntensity)
             loFiStationCustom[i] = p.getBoolean("$KEY_LOFI_STATION_CUSTOM$i", false)
         }
-        staticVolume = p.getFloat(KEY_STATIC_VOLUME, 0.3f)
-        staticMinPer5Min = p.getInt(KEY_STATIC_MIN_PER_5, 1)
-        staticMaxPer5Min = p.getInt(KEY_STATIC_MAX_PER_5, 3)
+        staticMinVolume = p.getFloat(KEY_STATIC_MIN_VOLUME, 0.2f)
+        staticMaxVolume = p.getFloat(KEY_STATIC_MAX_VOLUME, 0.45f)
+        staticMinCoveragePct = p.getInt(KEY_STATIC_MIN_COVERAGE, 4)
+        staticMaxCoveragePct = p.getInt(KEY_STATIC_MAX_COVERAGE, 10)
         staticMinDurationSec = p.getFloat(KEY_STATIC_MIN_DUR, 0.3f)
         staticMaxDurationSec = p.getFloat(KEY_STATIC_MAX_DUR, 2.5f)
         commercialMinSongs = p.getInt(KEY_COMM_MIN_SONGS, 3)
@@ -175,9 +210,10 @@ object RadioEffects {
         prefs(context).edit().putBoolean("$KEY_LOFI_STATION_CUSTOM$station", v).apply()
     }
 
-    fun setStaticVolume(context: Context, v: Float) { staticVolume = v; prefs(context).edit().putFloat(KEY_STATIC_VOLUME, v).apply() }
-    fun setStaticMinPer5Min(context: Context, v: Int) { staticMinPer5Min = v; prefs(context).edit().putInt(KEY_STATIC_MIN_PER_5, v).apply() }
-    fun setStaticMaxPer5Min(context: Context, v: Int) { staticMaxPer5Min = v; prefs(context).edit().putInt(KEY_STATIC_MAX_PER_5, v).apply() }
+    fun setStaticMinVolume(context: Context, v: Float) { staticMinVolume = v; prefs(context).edit().putFloat(KEY_STATIC_MIN_VOLUME, v).apply() }
+    fun setStaticMaxVolume(context: Context, v: Float) { staticMaxVolume = v; prefs(context).edit().putFloat(KEY_STATIC_MAX_VOLUME, v).apply() }
+    fun setStaticMinCoverage(context: Context, v: Int) { staticMinCoveragePct = v; prefs(context).edit().putInt(KEY_STATIC_MIN_COVERAGE, v).apply() }
+    fun setStaticMaxCoverage(context: Context, v: Int) { staticMaxCoveragePct = v; prefs(context).edit().putInt(KEY_STATIC_MAX_COVERAGE, v).apply() }
     fun setStaticMinDuration(context: Context, v: Float) { staticMinDurationSec = v; prefs(context).edit().putFloat(KEY_STATIC_MIN_DUR, v).apply() }
     fun setStaticMaxDuration(context: Context, v: Float) { staticMaxDurationSec = v; prefs(context).edit().putFloat(KEY_STATIC_MAX_DUR, v).apply() }
     fun setCommercialMinSongs(context: Context, v: Int) { commercialMinSongs = v; prefs(context).edit().putInt(KEY_COMM_MIN_SONGS, v).apply() }
@@ -189,21 +225,36 @@ object RadioEffects {
 
 // ---------------------------------------------------------------------------
 // Static interference: random noise bursts ADDED ON TOP of the signal (not
-// a crossfade replace) so the song stays audible underneath, loudness set
-// by staticVolume.
+// a crossfade replace) so the song stays audible underneath.
 //
-// Scheduling works in five-minute windows. At the start of each window the
-// processor draws how many bursts it will play (between staticMinPer5Min and
-// staticMaxPer5Min) and scatters them at random points inside it. That makes
-// the setting mean exactly what it says on the slider, which a probability
-// roll never quite did. The window clock is never reset by onFlush, so it
-// keeps running across station changes.
+// Scheduling works in five-minute windows, and what the slider sets is a
+// SHARE OF AIRTIME, not a count: "6-12% of the time". At the start of each
+// window the processor draws a percentage inside that range, turns it into a
+// budget of samples, and chops the budget into bursts whose lengths come from
+// the Burst Length range - so the two sliders together decide "a few long
+// ones" or "lots of short ones" without either of them having to say so.
+// Gaps between bursts are randomised, so the interference is scattered rather
+// than evenly spaced. The window clock is never reset by onFlush, so it keeps
+// running across station changes.
+//
+// Two modes override all of that:
+//  - SCANNING: the seek button is held, so whatever is playing ducks right
+//    down and noise runs over it.
+//  - DEAD AIR: the hidden station is tuned. The player is looping silence,
+//    and this fills it with loud static whether or not the effect is on.
 // ---------------------------------------------------------------------------
 class StaticAudioProcessor : BaseAudioProcessor() {
 
     private companion object {
         const val WINDOW_SECONDS = 300.0
-        const val MAX_BURSTS_PER_WINDOW = 12
+        const val MAX_BURSTS_PER_WINDOW = 48
+        const val NOISE_LP_COEFF = 0.35
+
+        /** Hidden station: static at full tilt, a little past unity so it bites. */
+        const val DEAD_AIR_LEVEL = 1.3
+        /** Riding the dial: noise over the top, programme material pushed right down. */
+        const val SCAN_NOISE_LEVEL = 0.9
+        const val SCAN_DUCK = 0.08
     }
 
     private var sampleRateHz = 0
@@ -214,11 +265,13 @@ class StaticAudioProcessor : BaseAudioProcessor() {
     private var windowLengthShorts = 0L
     private var shortsIntoWindow = 0L
     private val burstOffsets = LongArray(MAX_BURSTS_PER_WINDOW)
+    private val burstLengths = LongArray(MAX_BURSTS_PER_WINDOW)
     private var burstCount = 0
     private var nextBurstIndex = 0
 
     private var shortsRemainingInBurst = 0L
     private var currentBurstLength = 0L
+    private var currentBurstVolume = 0.0
     private var noiseLpState = 0.0
     private val random = Random(System.nanoTime())
 
@@ -233,39 +286,100 @@ class StaticAudioProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    /** Draws this window's burst count and scatters them through it. */
+    /**
+     * Lays out one five-minute window: draws the coverage percentage, turns it
+     * into a sample budget, splits the budget into bursts, and scatters them
+     * with random gaps. Offsets come out already in order, so nothing needs
+     * sorting afterwards.
+     */
     private fun planWindow() {
-        val lo = RadioEffects.staticMinPer5Min.coerceIn(0, MAX_BURSTS_PER_WINDOW)
-        val hi = RadioEffects.staticMaxPer5Min.coerceIn(lo, MAX_BURSTS_PER_WINDOW)
-        burstCount = if (hi <= lo) lo else lo + random.nextInt(hi - lo + 1)
-        for (i in 0 until burstCount) {
-            burstOffsets[i] = (random.nextDouble() * windowLengthShorts).toLong()
-        }
-        // Insertion sort - at most twelve entries, once every five minutes.
-        for (i in 1 until burstCount) {
-            val v = burstOffsets[i]
-            var j = i - 1
-            while (j >= 0 && burstOffsets[j] > v) {
-                burstOffsets[j + 1] = burstOffsets[j]
-                j--
-            }
-            burstOffsets[j + 1] = v
-        }
-        nextBurstIndex = 0
         shortsIntoWindow = 0
+        nextBurstIndex = 0
+        burstCount = 0
+
+        val lo = RadioEffects.staticMinCoveragePct.coerceIn(0, 100)
+        val hi = RadioEffects.staticMaxCoveragePct.coerceIn(lo, 100)
+        val pct = if (hi <= lo) lo else lo + random.nextInt(hi - lo + 1)
+        if (pct <= 0 || windowLengthShorts <= 0) return
+
+        val budget = (windowLengthShorts * pct / 100.0).toLong().coerceAtLeast(1)
+
+        val minSec = RadioEffects.staticMinDurationSec.coerceAtLeast(0.05f).toDouble()
+        val maxSec = RadioEffects.staticMaxDurationSec.toDouble().coerceAtLeast(minSec)
+        val perSecond = sampleRateHz.toDouble() * channelCount
+        val minLen = (minSec * perSecond).toLong().coerceAtLeast(1)
+        val maxLen = (maxSec * perSecond).toLong().coerceAtLeast(minLen)
+        val avgLen = ((minLen + maxLen) / 2).coerceAtLeast(1)
+
+        // How many bursts that budget buys. If it would buy more than the cap,
+        // the bursts simply get longer rather than being dropped, so the share
+        // of airtime the slider promises is still what happens.
+        var count = (budget / avgLen).toInt()
+        if (count < 1) count = 1
+        if (count > MAX_BURSTS_PER_WINDOW) count = MAX_BURSTS_PER_WINDOW
+        burstCount = count
+
+        // Split the budget across the bursts, jittered, exact to the sample.
+        var left = budget
+        for (i in 0 until count) {
+            val slotsLeft = count - i
+            burstLengths[i] = if (slotsLeft == 1) {
+                left.coerceAtLeast(1)
+            } else {
+                val target = left / slotsLeft
+                val jitter = 0.6 + random.nextDouble() * 0.8
+                (target * jitter).toLong().coerceIn(1, left - (slotsLeft - 1))
+            }
+            left -= burstLengths[i]
+            if (left < 0) left = 0
+        }
+
+        // Spread the silence between them as count+1 random gaps, which places
+        // the bursts in order without any of them overlapping.
+        val free = (windowLengthShorts - budget).coerceAtLeast(0)
+        var weightSum = 0.0
+        val weights = DoubleArray(count + 1) { (random.nextDouble() + 0.15).also { w -> weightSum += w } }
+        var cursor = 0L
+        for (i in 0 until count) {
+            cursor += (free * weights[i] / weightSum).toLong()
+            burstOffsets[i] = cursor
+            cursor += burstLengths[i]
+        }
     }
 
-    private fun nextBurstLength(): Long {
-        val minSec = RadioEffects.staticMinDurationSec.coerceAtLeast(0.05f)
-        val maxSec = RadioEffects.staticMaxDurationSec.coerceAtLeast(minSec)
-        val seconds = minSec + random.nextDouble() * (maxSec - minSec)
-        return (seconds * sampleRateHz * channelCount).toLong().coerceAtLeast(1)
+    /** Each burst arrives at its own loudness, somewhere in the slider's range. */
+    private fun drawBurstVolume(): Double {
+        val lo = RadioEffects.staticMinVolume.coerceIn(0f, 1f).toDouble()
+        val hi = RadioEffects.staticMaxVolume.coerceIn(0f, 1f).toDouble().coerceAtLeast(lo)
+        return if (hi <= lo) lo else lo + random.nextDouble() * (hi - lo)
+    }
+
+    private fun nextNoise(): Double {
+        val rawNoise = (random.nextInt(65536) - 32768).toDouble()
+        noiseLpState += (rawNoise - noiseLpState) * NOISE_LP_COEFF
+        return noiseLpState
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
         val outputBuffer = replaceOutputBuffer(remaining)
+
+        // ---- Dead air / scanning: noise replaces the programme entirely ----
+        val deadAir = RadioEffects.deadAir
+        val scanning = RadioEffects.scanning
+        if (deadAir || scanning) {
+            val level = if (deadAir) DEAD_AIR_LEVEL else SCAN_NOISE_LEVEL
+            val duck = if (deadAir) 0.0 else SCAN_DUCK
+            while (inputBuffer.remaining() >= 2) {
+                val sample = inputBuffer.short.toDouble()
+                val out = (sample * duck + nextNoise() * level).coerceIn(-32768.0, 32767.0)
+                outputBuffer.putShort(out.toInt().toShort())
+            }
+            while (inputBuffer.hasRemaining()) outputBuffer.put(inputBuffer.get())
+            outputBuffer.flip()
+            return
+        }
 
         val preview = RadioEffects.staticPreview
         if (!RadioEffects.staticEnabled && !preview) {
@@ -274,12 +388,11 @@ class StaticAudioProcessor : BaseAudioProcessor() {
             return
         }
 
-        val volume = RadioEffects.staticVolume.coerceIn(0f, 1f)
-        // ~20ms fade in/out so bursts don't click/pop at the edges, and a
-        // light low-pass so the noise reads as hiss rather than harsh
-        // full-spectrum static.
+        // Previewing judges the loudest the bursts can get, which is the end
+        // of the range worth setting by ear.
+        val previewVolume = RadioEffects.staticMaxVolume.coerceIn(0f, 1f).toDouble()
+        // ~20ms fade in/out so bursts don't click/pop at the edges.
         val fadeShorts = (0.02 * sampleRateHz * channelCount).toLong().coerceAtLeast(1)
-        val lpCoeff = 0.35
 
         while (inputBuffer.remaining() >= 2) {
             shortsIntoWindow++
@@ -289,17 +402,16 @@ class StaticAudioProcessor : BaseAudioProcessor() {
                 nextBurstIndex < burstCount &&
                 shortsIntoWindow >= burstOffsets[nextBurstIndex]
             ) {
-                nextBurstIndex++
-                currentBurstLength = nextBurstLength()
+                currentBurstLength = burstLengths[nextBurstIndex]
                 shortsRemainingInBurst = currentBurstLength
+                currentBurstVolume = drawBurstVolume()
+                nextBurstIndex++
             }
 
             val sample = inputBuffer.short
             val hissing = preview || shortsRemainingInBurst > 0
-            val out: Short = if (hissing && volume > 0f) {
-                val rawNoise = (random.nextInt(65536) - 32768).toDouble()
-                noiseLpState += (rawNoise - noiseLpState) * lpCoeff
-
+            val volume = if (preview) previewVolume else currentBurstVolume
+            val out: Short = if (hissing && volume > 0.0) {
                 // While previewing the level, hiss runs flat out with no
                 // envelope - the point is to hear the setting, not a burst.
                 val envelope = if (preview) {
@@ -310,8 +422,7 @@ class StaticAudioProcessor : BaseAudioProcessor() {
                     val fadeOut = (shortsRemainingInBurst.toDouble() / fadeShorts).coerceIn(0.0, 1.0)
                     minOf(fadeIn, fadeOut)
                 }
-
-                val noise = (noiseLpState * volume * envelope).toInt()
+                val noise = (nextNoise() * volume * envelope).toInt()
                 (sample + noise).coerceIn(-32768, 32767).toShort()
             } else {
                 sample
@@ -333,6 +444,7 @@ class StaticAudioProcessor : BaseAudioProcessor() {
         shortsIntoWindow = 0
         shortsRemainingInBurst = 0
         currentBurstLength = 0
+        currentBurstVolume = 0.0
         burstCount = 0
         nextBurstIndex = 0
         noiseLpState = 0.0
@@ -589,9 +701,71 @@ class ToneAudioProcessor : BaseAudioProcessor() {
 }
 
 // ---------------------------------------------------------------------------
+// Commercials, louder.
+//
+// The player's own volume cannot go above full scale, so holding songs below
+// it is the only way to make a gap there - and holding them far enough below
+// to really notice would mean giving up a lot of level. This makes up the
+// rest of the gap from the other direction: while an ad is on air it adds
+// gain here, with a soft knee near the top so the extra level rounds off
+// instead of clipping square. Bypassed completely the rest of the time, which
+// is almost all of the time.
+//
+// It sits LAST in the chain, so its knee also catches anything the bass shelf
+// pushed over the top.
+// ---------------------------------------------------------------------------
+class CommercialGainProcessor : BaseAudioProcessor() {
+
+    private companion object {
+        /** Where the soft knee starts, in full scale. Below this it is linear. */
+        const val KNEE = 0.70
+    }
+
+    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+            throw UnhandledAudioFormatException(inputAudioFormat)
+        }
+        return inputAudioFormat
+    }
+
+    /** Linear up to the knee, then tanh-shaped - so |out| never reaches 1.0. */
+    private fun softClip(x: Double): Double {
+        val a = abs(x)
+        if (a <= KNEE) return x
+        val range = 1.0 - KNEE
+        val shaped = KNEE + range * tanh((a - KNEE) / range)
+        return if (x < 0) -shaped else shaped
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
+        val outputBuffer = replaceOutputBuffer(remaining)
+
+        if (!RadioEffects.commercialPlaying) {
+            outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+            return
+        }
+
+        val gain = Math.pow(10.0, RadioEffects.COMMERCIAL_BOOST_DB / 20.0)
+        while (inputBuffer.remaining() >= 2) {
+            val x = inputBuffer.short.toDouble() / 32768.0 * gain
+            val y = softClip(x) * 32767.0
+            outputBuffer.putShort(y.coerceIn(-32768.0, 32767.0).toInt().toShort())
+        }
+        while (inputBuffer.hasRemaining()) outputBuffer.put(inputBuffer.get())
+        outputBuffer.flip()
+    }
+
+    override fun isActive(): Boolean = true
+}
+
+// ---------------------------------------------------------------------------
 // Wires the processors into ExoPlayer's audio pipeline. Order matters: tone
-// sits last so the bass trim shapes the hiss and the lo-fi crush too, not
-// just the song underneath them.
+// sits after static and lo-fi so the bass trim shapes the hiss and the crush
+// too, and the commercial boost sits last so its soft knee is also the
+// chain's safety net.
 // ---------------------------------------------------------------------------
 class EffectsRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(
@@ -602,7 +776,8 @@ class EffectsRenderersFactory(context: Context) : DefaultRenderersFactory(contex
         val chain = DefaultAudioSink.DefaultAudioProcessorChain(
             StaticAudioProcessor(),
             LoFiAudioProcessor(),
-            ToneAudioProcessor()
+            ToneAudioProcessor(),
+            CommercialGainProcessor()
         )
         return DefaultAudioSink.Builder(context)
             .setAudioProcessorChain(chain)

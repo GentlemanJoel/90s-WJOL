@@ -51,6 +51,10 @@ class RadioEngine private constructor(private val appContext: Context) {
 
         private const val MIN_ASSUMED_DURATION_MS = 150_000L
         private const val MAX_ASSUMED_DURATION_MS = 240_000L
+
+        /** Seek: how far the dial moves per tick, and how often it ticks. */
+        private const val SCAN_STEP_MHZ = 0.2
+        private const val SCAN_TICK_MS = 40L
     }
 
     val player: ExoPlayer = ExoPlayer.Builder(appContext, EffectsRenderersFactory(appContext))
@@ -82,6 +86,14 @@ class RadioEngine private constructor(private val appContext: Context) {
     var currentSong by mutableStateOf<Song?>(null)
         private set
     var isCommercial by mutableStateOf(false)
+        private set
+
+    /** True while the seek button is held and the dial is rolling. */
+    var scanActive by mutableStateOf(false)
+        private set
+
+    /** The number the glass shows while scanning, e.g. "94.3". */
+    var scanFreqText by mutableStateOf("")
         private set
 
     /** Called on the main thread when the year or song folder changes (Android Auto refreshes its lists). */
@@ -120,6 +132,14 @@ class RadioEngine private constructor(private val appContext: Context) {
     private var consecutiveErrors = 0
     private var tuneGeneration = 0
     private var everStarted = false
+
+    // Seek / scan
+    private var scanFreq = 0.0
+    private var scanDir = 0
+    private var scanTick: Runnable? = null
+
+    /** True while the hidden station is tuned: looping silence under loud static. */
+    private var deadAir = false
 
     init {
         RadioEffects.loadFromPrefs(appContext)
@@ -181,6 +201,7 @@ class RadioEngine private constructor(private val appContext: Context) {
     }
 
     fun powerOff() {
+        cancelScan()
         if (isPoweredOn) Sfx.crackle(appContext)
         isPoweredOn = false
         tuneGeneration++
@@ -196,6 +217,78 @@ class RadioEngine private constructor(private val appContext: Context) {
 
     fun stepStation(delta: Int) = tune(stationIndex + delta, null)
 
+    // -----------------------------------------------------------------------
+    // Seek. Holding an arrow rolls the dial through the band with static over
+    // the top; letting go drops onto whichever station is nearest to where it
+    // stopped. The band runs down to 66.6, so riding it all the way to the
+    // bottom is the only way to find what lives down there.
+    // -----------------------------------------------------------------------
+
+    fun startScan(direction: Int) {
+        if (scanActive || direction == 0) return
+        // Seeking on a radio that is off does nothing, same as the real thing.
+        if (!isPoweredOn) return
+
+        scanDir = if (direction > 0) 1 else -1
+        scanFreq = STATIONS[stationIndex].freq.toDoubleOrNull() ?: BAND_BOTTOM
+        scanFreqText = formatFreq(scanFreq)
+        scanActive = true
+        RadioEffects.scanning = true
+
+        val tick = object : Runnable {
+            override fun run() {
+                if (!scanActive) return
+                scanFreq = (scanFreq + scanDir * SCAN_STEP_MHZ).coerceIn(BAND_BOTTOM, BAND_TOP)
+                scanFreqText = formatFreq(scanFreq)
+                main.postDelayed(this, SCAN_TICK_MS)
+            }
+        }
+        scanTick = tick
+        main.postDelayed(tick, SCAN_TICK_MS)
+    }
+
+    /** Called when the button is released: locks onto the nearest station. */
+    fun stopScan() {
+        if (!scanActive) return
+        scanActive = false
+        RadioEffects.scanning = false
+        scanTick?.let { main.removeCallbacks(it) }
+        scanTick = null
+
+        val target = nearestStationTo(scanFreq)
+        if (target == stationIndex) return
+        Sfx.stationBlip(appContext)
+        stationIndex = target
+        prefs.edit().putInt(KEY_STATION, target).apply()
+        requestTune()
+    }
+
+    /** Stops a scan without tuning anywhere - for the screen going away mid-hold. */
+    fun cancelScan() {
+        if (!scanActive) return
+        scanActive = false
+        RadioEffects.scanning = false
+        scanTick?.let { main.removeCallbacks(it) }
+        scanTick = null
+    }
+
+    private fun nearestStationTo(freq: Double): Int {
+        var best = stationIndex
+        var bestDistance = Double.MAX_VALUE
+        STATIONS.forEachIndexed { i, station ->
+            val f = station.freq.toDoubleOrNull() ?: return@forEachIndexed
+            val d = kotlin.math.abs(f - freq)
+            if (d < bestDistance) {
+                bestDistance = d
+                best = i
+            }
+        }
+        return best
+    }
+
+    private fun formatFreq(mhz: Double): String =
+        String.format(java.util.Locale.US, "%.1f", mhz)
+
     fun changeYear(newYear: String) {
         if (newYear !in YEARS || newYear == year) return
         year = newYear
@@ -206,7 +299,10 @@ class RadioEngine private constructor(private val appContext: Context) {
 
     /** Selects a station (and optionally a year) in one step, so voice requests only tune once. */
     fun tune(index: Int, newYear: String?) {
-        val target = index.mod(STATIONS.size)
+        // Wrapping over the VISIBLE stations only, so stepping with the arrows
+        // can never land on the hidden one - and stepping off it drops back
+        // into the normal band.
+        val target = index.mod(VISIBLE_STATIONS)
         val yearChanges = newYear != null && newYear in YEARS && newYear != year
         if (!yearChanges && target == stationIndex && isPoweredOn && (loading || isTunedToSelection())) return
         if (yearChanges && newYear != null) {
@@ -254,7 +350,10 @@ class RadioEngine private constructor(private val appContext: Context) {
     fun stationForQuery(query: String?): Int {
         val q = query?.lowercase()?.trim().orEmpty()
         if (q.isEmpty()) return stationIndex
-        STATIONS.forEachIndexed { i, st -> if (q.contains(st.freq)) return i }
+        // Visible stations only: the hidden one cannot be asked for by name.
+        STATIONS.take(VISIBLE_STATIONS).forEachIndexed { i, st ->
+            if (q.contains(st.freq) || q.contains(st.call.lowercase())) return i
+        }
         // Most specific words first so "grunge rock" doesn't land on Alt Rock.
         val keywords = listOf(
             3 to listOf("grunge"),
@@ -288,6 +387,13 @@ class RadioEngine private constructor(private val appContext: Context) {
             player.playbackState != Player.STATE_IDLE
 
     private fun requestTune() {
+        // The hidden station has no library behind it at all - it plays dead
+        // air, and it does that with or without a song folder selected.
+        if (stationIndex == HIDDEN_STATION) {
+            tuneToDeadAir()
+            return
+        }
+
         val uri = treeUri
         if (uri == null) {
             loading = false
@@ -322,6 +428,7 @@ class RadioEngine private constructor(private val appContext: Context) {
     }
 
     private fun tuneToStation(index: Int, pool: List<Song>, tuneYear: String) {
+        leaveDeadAir()
         if (isCommercial) {
             isCommercial = false
             adsRemainingInBreak = 0
@@ -375,10 +482,68 @@ class RadioEngine private constructor(private val appContext: Context) {
         startSong(song, PendingSeek.Absolute(start))
     }
 
+    // -----------------------------------------------------------------------
+    // The hidden station. No songs, no commercials, no continuity - the
+    // player loops a silent file and the static processor fills it, which is
+    // how "nothing is broadcasting here" is made audible.
+    // -----------------------------------------------------------------------
+    private fun tuneToDeadAir() {
+        if (activeStationIndex >= 0 && activeStationIndex != HIDDEN_STATION && player.playWhenReady) {
+            snapshotActiveStation()
+        }
+        if (isCommercial) {
+            isCommercial = false
+            adsRemainingInBreak = 0
+        }
+        deadAir = true
+        RadioEffects.deadAir = true
+        RadioEffects.currentStation = HIDDEN_STATION
+        activeStationIndex = HIDDEN_STATION
+        activePool = emptyList()
+        currentSong = null
+        pendingSeek = null
+        loading = false
+        consecutiveErrors = 0
+        applyVolume()
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.setMediaItem(buildDeadAirItem())
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun leaveDeadAir() {
+        if (!deadAir) return
+        deadAir = false
+        RadioEffects.deadAir = false
+        player.repeatMode = Player.REPEAT_MODE_OFF
+    }
+
+    private fun buildDeadAirItem(): MediaItem {
+        val station = STATIONS[HIDDEN_STATION]
+        val label = "${station.freq} ${station.call}"
+        val art = Artwork.nowPlaying(
+            appContext, station, HIDDEN_STATION, year, savedTheme(appContext), isAd = false
+        )
+        val meta = MediaMetadata.Builder()
+            .setTitle(station.name)
+            .setArtist(label)
+            .setAlbumTitle(label)
+            .setStation(label)
+            .setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(stationMediaId(HIDDEN_STATION))
+            .setUri(Uri.parse("android.resource://${appContext.packageName}/${R.raw.silence_loop}"))
+            .setMediaMetadata(meta)
+            .build()
+    }
+
     /** Freezes the active station's position so its timeline keeps running while away/off. */
     private fun snapshotActiveStation() {
         val index = activeStationIndex
-        if (index < 0 || isCommercial || pendingSeek != null) return
+        if (index < 0 || isCommercial || deadAir || pendingSeek != null) return
         if (player.mediaItemCount == 0) return
         val song = currentSong ?: return
         val dur = player.duration.takeIf { it > 0 && it != C.TIME_UNSET }
@@ -395,6 +560,8 @@ class RadioEngine private constructor(private val appContext: Context) {
 
     private fun onReady() {
         consecutiveErrors = 0
+        // Dead air has no duration worth remembering and no timeline to keep.
+        if (deadAir) return
         val dur = player.duration
         if (dur <= 0 || dur == C.TIME_UNSET) return
         if (!isCommercial) {
@@ -417,6 +584,9 @@ class RadioEngine private constructor(private val appContext: Context) {
     }
 
     private fun handleTrackEnded() {
+        // The silent loop repeats rather than ending, but if it ever does end
+        // there is nothing to advance to.
+        if (deadAir) return
         if (isCommercial) {
             isCommercial = false
             applyVolume()
@@ -498,7 +668,7 @@ class RadioEngine private constructor(private val appContext: Context) {
         val index = activeStationIndex.coerceIn(0, STATIONS.size - 1)
         val station = STATIONS[index]
         val itemYear = lastYear ?: year
-        val stationLabel = "${station.freq} ${station.name}"
+        val stationLabel = "${station.freq} ${station.call} ${station.name}"
         val art = Artwork.nowPlaying(appContext, station, index, itemYear, savedTheme(appContext), isAd)
         val meta = MediaMetadata.Builder()
             .setTitle(if (isAd) "Advertisement" else song.title)
@@ -517,8 +687,15 @@ class RadioEngine private constructor(private val appContext: Context) {
     }
 
     private fun applyVolume() {
-        player.volume =
-            if (isCommercial) RadioEffects.COMMERCIAL_VOLUME else RadioEffects.SONG_VOLUME
+        // The boost stage in the audio chain reads this flag; the gap between
+        // ads and songs is made in both places (see RadioEffects).
+        RadioEffects.commercialPlaying = isCommercial
+        player.volume = when {
+            // Dead air is static and nothing else, so it gets all the level.
+            deadAir -> 1.0f
+            isCommercial -> RadioEffects.COMMERCIAL_VOLUME
+            else -> RadioEffects.SONG_VOLUME
+        }
     }
 
     private fun reloadCommercials() {

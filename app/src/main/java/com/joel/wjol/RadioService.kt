@@ -84,7 +84,7 @@ class RadioService : MediaLibraryService() {
         // Year or folder changed: have Android Auto reload its lists.
         engine.onLibraryChanged = {
             session?.let {
-                it.notifyChildrenChanged(MEDIA_STATIONS, STATIONS.size, null)
+                it.notifyChildrenChanged(MEDIA_STATIONS, VISIBLE_STATIONS, null)
                 it.notifyChildrenChanged(MEDIA_YEARS, YEARS.size, null)
             }
         }
@@ -158,9 +158,9 @@ class RadioService : MediaLibraryService() {
     }
 
     private fun stationItem(index: Int): MediaItem {
-        val i = index.coerceIn(0, STATIONS.size - 1)
+        val i = index.coerceIn(0, VISIBLE_STATIONS - 1)
         val st = STATIONS[i]
-        val label = "${st.freq} ${st.name}"
+        val label = "${st.freq} ${st.call} ${st.name}"
         val meta = MediaMetadata.Builder()
             .setTitle(label)
             .setDisplayTitle(label)
@@ -206,7 +206,8 @@ class RadioService : MediaLibraryService() {
         mediaId == MEDIA_SETUP -> setupItem()
         mediaId.startsWith(STATION_PREFIX) ->
             mediaId.removePrefix(STATION_PREFIX).substringBefore('@').toIntOrNull()
-                ?.takeIf { it in STATIONS.indices }
+                // Visible stations only - the hidden one is not browsable.
+                ?.takeIf { it in 0 until VISIBLE_STATIONS }
                 ?.let { stationItem(it) }
         mediaId.startsWith(YEAR_PREFIX) ->
             mediaId.removePrefix(YEAR_PREFIX).takeIf { it in YEARS }?.let { yearItem(it) }
@@ -335,7 +336,7 @@ class RadioService : MediaLibraryService() {
                 MEDIA_ROOT -> listOf(stationsFolder(), yearsFolder())
                 MEDIA_STATIONS ->
                     if (engine.treeUri == null) listOf(setupItem())
-                    else STATIONS.indices.map { stationItem(it) }
+                    else (0 until VISIBLE_STATIONS).map { stationItem(it) }
                 MEDIA_YEARS -> YEARS.map { yearItem(it) }
                 else -> return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
             }

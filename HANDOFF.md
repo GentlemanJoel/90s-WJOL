@@ -1,11 +1,99 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.3.0** (versionCode 11) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.4.0** (versionCode 12) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
 
+### Seek, the hidden station, and a renumbered dial (2.4.0, session B)
+
+**The dial has been renumbered and every station has call letters.**
+
+| Genre | Was | Now |
+|---|---|---|
+| Country | 92.3 | **98.5 WKIX** |
+| Pop | 94.7 | **102.7 WFLY** |
+| Alt Rock | 98.1 | **99.1 WXRX** |
+| Grunge | 101.5 | **89.7 WFLN** |
+| R&B | 104.9 | **95.7 WJAM** |
+| Hip-Hop | 107.3 | **97.9 WFLO** |
+
+Only `freq` and the new `call` field changed - `folder` is untouched, so the
+song library stays exactly where it is. Android Auto's station list and the
+now-playing line both carry the call letters now, and a spoken request can use
+them ("play WJAM").
+
+**A third faceplate, and the numbering moved up one.**
+- **Faceplate 1 (the new default)** - frequency and **call letters**.
+- **Faceplate 2** - frequency and genre. This is what used to be Faceplate 1.
+- **Faceplate 3** - the full glass. This is what used to be Faceplate 2.
+- Because the saved preference is an enum, an existing install would have kept
+  the old faceplate and never seen the new default. A one-time migration flag
+  (`faceplate_call_migrated`) moves it across once, and leaves it alone after
+  that - so picking Faceplate 2 or 3 sticks.
+
+**Hold an arrow to seek.** A tap still steps one station. Holding for a third
+of a second starts the dial rolling instead: the glass shows the frequency
+climbing or falling in 0.2 steps every 40ms, whatever is playing ducks ~22 dB
+under a wash of static, and letting go drops onto whichever station is nearest
+to where the dial stopped. The band runs 66.6 to 107.9 and does not wrap, so
+riding it to either end parks there.
+- Written as a raw pointer loop rather than `detectTapGestures`, which releases
+  its press scope the moment the long-press timer fires and would have ended
+  the scan while the finger was still down.
+- A cancelled gesture (rather than a release) counts as neither a tap nor a
+  seek, and the scan is stopped if the screen goes away mid-hold.
+- Seeking while the radio is off does nothing, same as the real thing.
+
+**66.6 WHEL - "All Michael All The Time".** A seventh station that is not in
+the preset grid, not in Setup, not in Android Auto's list, and that the arrow
+buttons step straight past (they wrap over the visible six). The only way to
+it is to hold the seek button down and ride the dial below about 78.1, where
+it becomes the nearest thing on the band. Tapping either arrow leaves it.
+- It carries no songs and no commercials. The player loops a 5 KB silent file
+  and the static processor fills it at full tilt (-9 dBFS RMS, louder than a
+  typical song), whether or not Static Interference is switched on in Setup.
+- It works with no song folder selected at all.
+- Song continuity, duration caching and the commercial counter all skip it, so
+  visiting it does not disturb the six real stations' timelines.
+
+**Commercials are properly louder now.** The old gap was about 1.7 dB, which
+was not noticeable in a moving car. It is now about **6 dB**, made in two
+places: songs sit at 0.72 instead of 0.82 (2.9 dB down), and an ad gets a
+further 3.5 dB inside the audio chain from a new `CommercialGainProcessor`,
+with a soft knee above 0.70 so the extra level rounds off instead of clipping
+square. Measured across quiet, typical and brickwalled material the gap comes
+out at 6.4 / 6.3 / 4.1 dB - the knee eats into it on already-loud ads, which
+is the right way round. Peak output never exceeds 0.997 of full scale. The
+stage sits last in the chain, so its knee also catches anything the bass shelf
+pushes over.
+
+**Static is set as a share of airtime.** "How often (1-3 per 5 min)" is gone;
+the slider now reads **"Static time - 4-10% of the time"**. Each five-minute
+window draws a percentage inside that range, turns it into a sample budget,
+and chops the budget into bursts whose lengths come from the Burst Length
+slider - so the two together decide "a few long hits" or "a lot of short
+ones" without either having to say so. Gaps are randomised.
+- Verified over 2,100 simulated windows: the share delivered matches the share
+  asked for **exactly** (0.000% error), with no overlapping bursts and nothing
+  running past the end of a window.
+- There is a cap of 48 bursts per window. Past it the bursts get longer rather
+  than being dropped, so the percentage still holds - asking for 20% in 0.1s
+  bursts gives 48 bursts of ~1.25s instead of 400 tiny ones.
+
+**Static volume is a range.** Each burst now draws its own loudness between
+the two handles (default 20%-45%) instead of all arriving at one level.
+Dragging previews at the **loud** end, which is the one worth judging.
+
+Note: the static settings are stored under new keys, so Static Volume and
+Static Time come back at their defaults after this update. Everything else
+(year, folder, Lo-Fi, Bass/Treble, commercials) is untouched.
+
 ### Setup polish + sound effects + app icon (2.3.0, session A)
+
+### Setup polish + sound effects + app icon (2.3.0, session A)
+
+All of it shipped in 2.4.0 above.
 
 **Sound effects, layered on top of the audio rather than interrupting it.**
 - A crackle/pop plays when PWR turns on or off (`Sfx.crackle`).
@@ -155,8 +243,9 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `StationPlayer.kt` | Maps media buttons to radio controls; hides seek / queue. |
 | `Artwork.kt` | Car album art - drawn faceplate, or the photo close-up for Head Unit. |
 | `Library.kt` | Stations, years, themes, prefs keys, song and commercial caches. |
-| `AudioEffects.kt` | Static, Lo-Fi and Bass/Treble DSP + every effect setting. |
-| `Sfx.kt` | **New.** One-shot SoundPool wrapper - click, crackle, station blip. |
+| `AudioEffects.kt` | Static, Lo-Fi, Bass/Treble and commercial-boost DSP + every effect setting. |
+| `Sfx.kt` | One-shot SoundPool wrapper - click, crackle, station blip. |
+| `res/raw/silence_loop.ogg` | **New.** 10s of silence (5 KB) the hidden station loops under its static. |
 | `res/drawable-nodpi/headunit_on.webp` | The faceplate picture (374 KB). |
 | `res/drawable-nodpi/headunit_edge_*.webp` | Vinyl slices that fill above and below. |
 | `res/drawable-nodpi/headunit_off_mount.webp` | The empty mounting cage, shown when the faceplate is ejected. |
@@ -179,22 +268,30 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 4. Re-encode the song library to 128 kbps (`Compress-Audio.ps1` delivered). Joel has run this.
 5. Remaining theme polish.
 6. Future: 6-disc CD changer mode; more faceplate photos. (The off-state picture is done - it became the ejected mount.)
-7. **In progress (next session):** a hold-to-seek gesture on prev/next that
-   scans through fake frequency numbers with a crackle overlay before landing
-   on the next/prev station; a dual-range Static Volume slider (random loudness
-   within a floor/ceiling instead of one fixed level); a rebuilt Static "how
-   often" control around a coverage-percentage budget per 5-minute window
-   instead of a burst count; and a hidden station (66.6 / WHEL / "All Michael
-   All The Time" - static only, no songs or commercials) reachable only by
-   seeking to it, not listed in the preset grid or Setup's station list.
-8. **Wordmark logo.** Joel asked whether the square "90s WJOL" badge mark could
-   become a horizontal wordmark for the Setup header. Not something pixel
-   editing can do well (the text, tower, and swoosh are fused into one square
-   composition) - it needs real regeneration in the same style via his
-   existing ComfyUI/Krea pipeline. Offered to draft a generation prompt;
-   waiting on whether he wants that.
+7. ~~Hold-to-seek, dual-range static volume, static coverage model, hidden
+   station~~ - all done in 2.4.0.
+8. **Wordmark logo.** The square "90s WJOL" badge mark could become a
+   horizontal wordmark for the Setup header, but not by editing pixels - the
+   text, tower and swoosh are fused into one square composition, so it needs
+   real regeneration in the same style through Joel's own ComfyUI/Krea
+   pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.4.0 has not been through a GitHub Actions build or run on a device.
+  Everything in it is compile-checked against the real Android 34 APIs and the
+  new maths is verified numerically, but **none of it has been heard**.
+- The **seek gesture is the riskiest thing in this build.** Compose's pointer
+  handling cannot be exercised offline, so the press/hold/release loop has
+  only been reasoned through and type-checked. If a tap ever steps *and*
+  seeks, or a hold does nothing, that loop in `HeadUnit.kt` is where to look.
+- The hidden station depends on `android.resource://` URIs resolving through
+  media3's `DefaultDataSource` and on `REPEAT_MODE_ONE` looping the silent
+  file without ever firing `STATE_ENDED`. Both are standard behaviour, neither
+  is proven here. If WHEL is silent, that chain is the thing to check.
+- The seek band is a straight line from 66.6 to 107.9 with no wrap, so holding
+  an arrow at either end just parks the dial there.
+- Static's settings moved to new preference keys, so Static Volume and Static
+  Time reset to defaults on this update.
 - 2.3.0 has not been through a GitHub Actions build or run on a device yet -
   the SFX wiring, icon, and layout changes are compile-checked only.
 - The three SFX clips are synthesized noise, not real recordings - they're a
@@ -223,7 +320,15 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - Faceplate pictures carry no real manufacturer name, logo or wordmark.
 - Photo themes share one picture and differ only in what the glass shows (`GlassStyle` in `HeadUnit.kt`). Adding a third variant is a line in that function plus an enum entry. Both read 90s WJOL on the plate, because double-tapping it is the eject gesture.
 - Effect order in the audio chain is Static -> Lo-Fi -> Tone. Tone last, so the bass trim shapes the hiss and the crush too.
-- Ads are made louder by holding songs at 0.82 rather than by boosting ads, which would clip.
+- Ads are made louder in two places: songs held below full scale, plus a
+  soft-knee boost stage on the ad itself. Neither alone could make a 6 dB gap
+  without either clipping or costing too much overall level.
+- The hidden station is a normal entry in `STATIONS` at index `HIDDEN_STATION`;
+  everything that *lists* stations iterates `VISIBLE_STATIONS` (6) instead, and
+  station stepping wraps over that count. Adding a visible station means
+  bumping `VISIBLE_STATIONS` and inserting before the hidden one.
+- Dial numbers and call letters are cosmetic. `folder` is the only field that
+  touches disk, so the dial can be renumbered freely.
 - Media IDs: `root`, `stations`, `years`, `station:<0-5>[@year]`, `year:<1990-1999>`, `setup`.
 - Debug build (`assembleDebug`) signed with the shared keystore via secrets `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keystore lives at `C:\Users\Joel\.androidkeys\shared-release.jks`, alias `shared`.
 - Sideloaded, so Android Auto needs **Developer settings → Unknown sources** on the phone.
