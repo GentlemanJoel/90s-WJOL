@@ -1,9 +1,29 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.1.2** (versionCode 8) in this zip. RepoMate bumps the number again on push (2.0.2 shipped as 2.0.3), so what lands may be one tick higher.
+Set to **2.1.3** (versionCode 9) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Setup screen, text pass (2.1.3)
+Session 1 of the Setup rework (session 2 - commercial/static/lo-fi logic and a bass/treble pair - and session 3 - the faceplate eject/mount gimmick, High impact, not started - are separate deliveries).
+
+- **Header** reads "90s WJOL  |  Setup", the app name full-size, "Setup" smaller and muted, same row as the version number and Close button.
+- **Every Column 1 label removed** - "Song Folder", "Year" and "Faceplate" are gone. Each control now says what it is on its own:
+  - Song Folder's button reads **"Choose Song Folder"** / **"Change Song Folder"** depending on whether one's set, left-aligned, full width - the separate "Folder set"/"No folder set" line is gone (the faceplate's own glass already says `NO FOLDER - PRESS THE KNOB FOR SETUP` when none is picked).
+  - The year control now reads **"Songs from `1995`"**, muted label + the year itself in bold accent green, sized to its content instead of stretching the column.
+  - The faceplate list is **Faceplate 1 / Faceplate 2** instead of bare "Version 1"/"Version 2".
+- **Faceplate 1 and 2 swapped identities.** What was "Version 2" (clean glass - station and genre only) is now **Faceplate 1, the default**. What was "Version 1" (full glass - frequency, year, station, scrolling artist/song) is now **Faceplate 2**. Nothing about either display changed except which number it carries and which one loads first.
+- **Fixed: the full-glass faceplate (now Faceplate 2) was clipping the artist/song line** at the bottom of the window. The three text rows (frequency/year, station name, scrolling track line) were sized to slightly more room than the glass actually has. Trimmed the vertical padding and all three font sizes a notch - same measured-budget approach as the earlier Setup-screen scroll fix - so the bottom line now has clear room.
+
+### Still open from this round (needs Opus, not started)
+- Commercials: song-count range trigger instead of a probability slider; volume tied to song volume + a fixed boost instead of its own slider; on/off toggle in the header.
+- Static: audible live preview while dragging the volume slider; frequency control changed from a percentage to "times per 5 minutes."
+- Lo-Fi: nested "Choose by station" sub-panel, one intensity slider per station.
+- A bass/treble pair on the app's own audio output, separate from the Lo-Fi effect, to compensate for the Traverse's natural bass.
+- Faceplate eject/mount gimmick (High impact - gated on a separate go-ahead): a new "faceplate removed" image, tap the mount to re-insert it (unpowered), double-tap the plate (now always reading 90s WJOL on both faceplates) to eject it, which also powers the radio off.
+
+## What changed in the previous version (2.1.2)
 
 ### Setup screen, second pass (2.1.2)
 - **Faceplate list trimmed to the photo ones**, now named **Version 1** and **Version 2** so more can be added later. The four drawn faceplates (Alpine, Kenwood, Panasonic, Econobox) are **hidden, not deleted** - they stay in the code as the fallback if a picture ever fails to load, and `Theme.selectable` in `Library.kt` brings them back.
@@ -83,7 +103,8 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 7. Future: 6-disc CD changer mode; an off-state picture for the Head Unit themes; more faceplate photos.
 
 ## Known bugs / untested
-- 2.1.2 has not been through a GitHub Actions build yet. It was compile-checked offline against the Android 34 APIs, with the Compose UI checked against stand-in signatures - that catches type and syntax errors, not layout.
+- 2.1.3 has not been through a GitHub Actions build yet. It was compile-checked offline against the Android 34 APIs, with the Compose UI checked against stand-in signatures - that catches type and syntax errors, not layout. The new Column 1 layout was also checked in a browser mock (below) but not on a real phone screen.
+- Switching which faceplate is the default (now Faceplate 1 = the old clean "Version 2") means anyone who had picked a faceplate by name before this update is now looking at the other one's content under the same saved choice - the saved preference is an enum value, not the label, so this is a one-time surprise on upgrade, not a bug that recurs.
 - The Setup screen was measured in a browser mock at 891x360dp: both columns fit with room to spare when the sections are collapsed. Opening all three audio sections at once will scroll, which is what collapsing is for.
 - The Head Unit hotspots were measured against this exact picture; a different picture needs the numbers re-measured.
 - Android Auto itself not yet confirmed tested in the Traverse.

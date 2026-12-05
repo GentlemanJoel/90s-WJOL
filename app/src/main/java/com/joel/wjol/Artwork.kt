@@ -48,7 +48,7 @@ object Artwork {
         val key = "$index|$year|${theme.name}|$isAd"
         synchronized(cache) { cache[key]?.let { return it } }
         val bytes = try {
-            if (theme.isPhoto) renderPhoto(context, station, index, year, isAd, showYear = theme != Theme.HEADUNIT2)
+            if (theme.isPhoto) renderPhoto(context, station, index, year, isAd, showYear = theme != Theme.HEADUNIT)
             else render(station, index, year, theme, isAd)
         } catch (_: Throwable) {
             // A missing or unreadable picture should never stop playback.

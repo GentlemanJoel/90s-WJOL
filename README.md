@@ -1,13 +1,16 @@
-# 90s WJOL - v2.1.2
+# 90s WJOL - v2.1.3
 
 A 90s car-radio simulator. Press a station button, it joins a random song already
 "in progress" (random seek-in), plays to the end, then auto-advances to another
 random song from the same station. No song-skip control - only station presets
 and prev/next station, matching real radio.
 
-**New in v2.1.2:** Setup rebuilt into two columns with collapsible audio sections, and branded menus.
-**In v2.1.1:** a second **Head Unit 2** faceplate (station and genre only).
-**In v2.1.0:** a photo **Head Unit** faceplate that fills the whole screen,
+**New in v2.1.3:** Setup screen text pass - labels folded into the controls
+themselves, and Faceplate 1/2 swapped (the clean display is now the default
+Faceplate 1), plus a fix for clipped artist/song text on the full-display faceplate.
+**In v2.1.2:** Setup rebuilt into two columns with collapsible audio sections, and branded menus.
+**In v2.1.1:** a second faceplate variant (station and genre only).
+**In v2.1.0:** a photo head-unit faceplate that fills the whole screen,
 a Setup screen that no longer scrolls, and full-screen (no status bar).
 See `HANDOFF.md` for the full change list.
 
@@ -17,8 +20,8 @@ Pushing to `main` triggers `.github/workflows/android-build.yml` automatically.
 
 1. Go to the repo's **Actions** tab.
 2. Wait for the "Build 90s WJOL APK" run to go green (a few minutes).
-3. Open the run → **Artifacts** → download `90sWJOL-v2.1.2`.
-4. Unzip it - you'll have `90sWJOL-v2.1.2.apk`.
+3. Open the run → **Artifacts** → download `90sWJOL-v2.1.3`.
+4. Unzip it - you'll have `90sWJOL-v2.1.3.apk`.
 
 To trigger a build without pushing: Actions tab → "Build 90s WJOL APK" → **Run workflow**.
 
@@ -90,14 +93,16 @@ random join.
 
 ## Faceplates
 
-Two faceplates, selectable in **SETUP** (the car artwork follows the same theme):
+Two faceplates, selectable in **SETUP** (the car artwork follows the same theme).
+Same photo, same controls - they differ only in what the glass shows:
 
-- **Version 1** - a photo of a car stereo filling the screen, with the real
+- **Faceplate 1 (default)** - a photo of a car stereo filling the screen, with the real
   controls sitting on the pictured ones. The six pictured preset buttons are the
   six stations, the arrows change station, the round button is power, and
-  **pressing the volume knob opens Setup**.
-- **Version 2** - the same picture, but the display shows only the station
+  **pressing the volume knob opens Setup**. The glass shows only the station
   number and genre, and the top-right window always reads 90s WJOL.
+- **Faceplate 2** - the same picture and controls, but the glass shows everything:
+  frequency, year, station name and a scrolling artist/song line.
 
 - **Alpine** - freq + station name + scrolling artist/song marquee
 - **Kenwood** - frequency number only

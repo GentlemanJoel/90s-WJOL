@@ -84,9 +84,9 @@ private val LCD_BRIGHT = Color(0xFF8CFF96)
 private val LCD_DIM = Color(0xFF50B95F)
 
 /**
- * What each photo theme puts on the glass. Head Unit shows everything the radio
- * knows; Head Unit 2 keeps only the station, the way a real set that had no
- * RDS would, and leaves the brand sitting in the top-right window.
+ * What each photo theme puts on the glass. Faceplate 1 (the default) keeps only
+ * the station, the way a real set that had no RDS would, and leaves the brand
+ * sitting in the top-right window. Faceplate 2 shows everything the radio knows.
  */
 private data class GlassStyle(
     val showYear: Boolean,
@@ -95,7 +95,7 @@ private data class GlassStyle(
 )
 
 private fun glassStyleFor(theme: Theme): GlassStyle = when (theme) {
-    Theme.HEADUNIT2 -> GlassStyle(showYear = false, showTrack = false, plateAlwaysBrand = true)
+    Theme.HEADUNIT -> GlassStyle(showYear = false, showTrack = false, plateAlwaysBrand = true)
     else -> GlassStyle(showYear = true, showTrack = true, plateAlwaysBrand = false)
 }
 
@@ -175,7 +175,7 @@ fun HeadUnitFaceplate(
             Column(
                 modifier = spot(HeadUnitArt.LCD).padding(
                     horizontal = lcdH * 0.10f,
-                    vertical = lcdH * 0.07f
+                    vertical = lcdH * 0.05f
                 ),
                 verticalArrangement =
                     if (style.showTrack) Arrangement.Top else Arrangement.Center
@@ -187,7 +187,7 @@ fun HeadUnitFaceplate(
                             color = LCD_BRIGHT,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = with(density) { (lcdH * 0.40f).toSp() },
+                            fontSize = with(density) { (lcdH * 0.34f).toSp() },
                             maxLines = 1,
                             modifier = Modifier.align(Alignment.TopStart)
                         )
@@ -196,7 +196,7 @@ fun HeadUnitFaceplate(
                                 text = year,
                                 color = LCD_DIM,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = with(density) { (lcdH * 0.17f).toSp() },
+                                fontSize = with(density) { (lcdH * 0.15f).toSp() },
                                 maxLines = 1,
                                 modifier = Modifier.align(Alignment.TopEnd)
                             )
@@ -207,13 +207,13 @@ fun HeadUnitFaceplate(
                         color = LCD_BRIGHT,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        fontSize = with(density) { (lcdH * 0.19f).toSp() },
+                        fontSize = with(density) { (lcdH * 0.16f).toSp() },
                         maxLines = 1
                     )
                     MarqueeLine(
                         text = headUnitStatus(hasFolder, loading, currentSong, isCommercial),
                         color = LCD_DIM,
-                        fontSize = with(density) { (lcdH * 0.16f).toSp() }
+                        fontSize = with(density) { (lcdH * 0.13f).toSp() }
                     )
                 } else {
                     // Station only, centred on the glass and sized up to use the

@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -660,10 +661,16 @@ fun SetupScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "SETUP",
+                    text = "90s WJOL",
                     color = text,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "  |  Setup",
+                    color = muted,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 if (appVersion.isNotEmpty()) {
                     Spacer(Modifier.width(12.dp))
@@ -692,33 +699,23 @@ fun SetupScreen(
 
                 // ===== Column 1 (narrow): Folder, Year, Faceplate =====
                 SectionPanel(modifier = Modifier.width(210.dp).fillMaxHeight(), panel = panel) {
-                    SectionHeader("Song Folder", muted)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(accent)
+                            .clickable(onClick = onPickFolder)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
-                            if (hasFolder) "Folder set" else "No folder set",
-                            color = muted, fontSize = 13.sp,
-                            modifier = Modifier.weight(1f)
+                            if (hasFolder) "Change Song Folder" else "Choose Song Folder",
+                            color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(accent)
-                                .clickable(onClick = onPickFolder)
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                if (hasFolder) "Change" else "Choose",
-                                color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                            )
-                        }
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    SectionHeader("Year", muted)
                     YearDropdown(
                         currentYear = currentYear,
                         onYearSelected = onYearSelected,
@@ -726,7 +723,6 @@ fun SetupScreen(
                     )
 
                     Spacer(Modifier.height(10.dp))
-                    SectionHeader("Faceplate", muted)
                     Theme.choices.forEach { t ->
                         val selected = t == theme
                         Box(
@@ -1018,10 +1014,11 @@ fun YearDropdown(
                 .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
                 .clickable { expanded = true }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(currentYear, color = text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("Songs from", color = muted, fontSize = 12.sp, maxLines = 1)
+            Text(currentYear, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text("▼", color = muted, fontSize = 10.sp)
         }
         BrandedMenu(expanded = expanded, onDismiss = { expanded = false }) {

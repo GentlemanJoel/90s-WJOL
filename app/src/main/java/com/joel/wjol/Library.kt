@@ -28,17 +28,19 @@ enum class Theme(val label: String, val settingsLabel: String) {
     ECONOBOX("Econobox", "•"),
 
     /**
-     * Photo faceplate. Unlike the four drawn themes, this one replaces the whole
-     * phone screen with the head unit picture and puts the real controls on top
-     * of the pictured buttons (see HeadUnit.kt). Press the volume knob for Setup.
+     * Photo faceplate, stripped-back glass: station and genre only - no year,
+     * no artist or song - and the plate always reads 90s WJOL. The default.
+     * Unlike the four drawn themes, this one replaces the whole phone screen
+     * with the head unit picture and puts the real controls on top of the
+     * pictured buttons (see HeadUnit.kt). Press the volume knob for Setup.
      */
-    HEADUNIT("Version 1", "SETUP"),
+    HEADUNIT("Faceplate 1", "SETUP"),
 
     /**
-     * Same picture, stripped-back glass: station and genre only - no year, no
-     * artist or song - and the plate always reads 90s WJOL.
+     * Same picture, full glass: frequency, year, station and the scrolling
+     * artist/song line.
      */
-    HEADUNIT2("Version 2", "SETUP");
+    HEADUNIT2("Faceplate 2", "SETUP");
 
     /** True for themes drawn as a full-screen picture rather than the standard layout. */
     val isPhoto: Boolean get() = this == HEADUNIT || this == HEADUNIT2
