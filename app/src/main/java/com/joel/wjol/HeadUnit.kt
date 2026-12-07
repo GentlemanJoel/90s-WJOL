@@ -38,9 +38,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
 // The photo faceplate.
@@ -122,39 +119,38 @@ private fun glassStyleFor(theme: Theme): GlassStyle = when (theme) {
         GlassStyle(showYear = true, showTrack = true, useCallLetters = false)
 }
 
-/** How long an arrow has to be held before it stops being a tap and starts seeking. */
+/** How long an arrow has to be held before releasing it counts as a seek instead of a tap. */
 private const val SEEK_HOLD_MS = 350L
 
 /**
- * Tap steps one station; press and hold rolls the dial instead, and letting
- * go drops onto whatever is nearest. Written as a raw pointer loop rather
- * than detectTapGestures because that one releases its press scope as soon as
- * the long-press timer fires, which would end the scan while the finger is
- * still down.
+ * Tap steps one station. Press, hold for a moment and release, and the dial
+ * scans on its own to the next station in that direction (wrapping at the
+ * ends of the band). A press while it is scanning stops it.
  */
 private fun Modifier.seekButton(
     engine: RadioEngine,
     context: android.content.Context,
     direction: Int
 ): Modifier = this.pointerInput(direction) {
-    coroutineScope {
-        val scope = this
-        awaitPointerEventScope {
-            while (true) {
-                awaitFirstDown(requireUnconsumed = false)
-                var scanning = false
-                val holdJob = scope.launch {
-                    delay(SEEK_HOLD_MS)
-                    scanning = true
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            // A press while the dial is already rolling just stops it.
+            if (engine.scanActive) {
+                engine.stopScan()
+                waitForUpOrCancellation()
+                continue
+            }
+            val up = waitForUpOrCancellation()
+            // A null here means the gesture was cancelled rather than released,
+            // which should not count as a press.
+            if (up != null) {
+                val heldMs = up.uptimeMillis - down.uptimeMillis
+                if (heldMs >= SEEK_HOLD_MS) {
+                    // Held for a moment, then released: seek to the next station.
+                    Sfx.click(context)
                     engine.startScan(direction)
-                }
-                val up = waitForUpOrCancellation()
-                holdJob.cancel()
-                if (scanning) {
-                    engine.stopScan()
-                } else if (up != null) {
-                    // A null here means the gesture was cancelled rather than
-                    // released, which should not count as a press.
+                } else {
                     Sfx.click(context)
                     engine.stepStation(direction)
                 }

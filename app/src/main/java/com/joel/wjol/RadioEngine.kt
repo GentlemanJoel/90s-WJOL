@@ -142,6 +142,7 @@ class RadioEngine private constructor(private val appContext: Context) {
     private var deadAir = false
 
     init {
+        migrateStationOrder(appContext)
         RadioEffects.loadFromPrefs(appContext)
         stationIndex = prefs.getInt(KEY_STATION, 0).coerceIn(0, STATIONS.size - 1)
         RadioEffects.currentStation = stationIndex
@@ -218,10 +219,11 @@ class RadioEngine private constructor(private val appContext: Context) {
     fun stepStation(delta: Int) = tune(stationIndex + delta, null)
 
     // -----------------------------------------------------------------------
-    // Seek. Holding an arrow rolls the dial through the band with static over
-    // the top; letting go drops onto whichever station is nearest to where it
-    // stopped. The band runs down to 66.6, so riding it all the way to the
-    // bottom is the only way to find what lives down there.
+    // Seek. Press and hold an arrow for a moment, then let go: the dial rolls
+    // on its own with static over the top and stops on the next station in
+    // that direction. It wraps at either end of the band, and the hidden
+    // station sits at the bottom of the band, so a scan passing 66.6 lands on
+    // it. Pressing either arrow mid-scan stops it where it is.
     // -----------------------------------------------------------------------
 
     fun startScan(direction: Int) {
@@ -238,7 +240,33 @@ class RadioEngine private constructor(private val appContext: Context) {
         val tick = object : Runnable {
             override fun run() {
                 if (!scanActive) return
-                scanFreq = (scanFreq + scanDir * SCAN_STEP_MHZ).coerceIn(BAND_BOTTOM, BAND_TOP)
+                val from = scanFreq
+                var next = from + scanDir * SCAN_STEP_MHZ
+                // A station anywhere between where the dial was and where it is
+                // about to be is a hit, so a step can never jump over one.
+                val hit = stationBetween(from, next, scanDir)
+                if (hit >= 0) {
+                    scanFreq = STATIONS[hit].freq.toDoubleOrNull() ?: next
+                    scanFreqText = formatFreq(scanFreq)
+                    lockOnto(hit)
+                    return
+                }
+                var wrapped = false
+                if (next > BAND_TOP + 1e-6) { next = BAND_BOTTOM; wrapped = true }
+                else if (next < BAND_BOTTOM - 1e-6) { next = BAND_TOP; wrapped = true }
+                if (wrapped) {
+                    // Coming around the end of the band can land right on a station.
+                    val landed = STATIONS.indexOfFirst {
+                        kotlin.math.abs((it.freq.toDoubleOrNull() ?: -1.0) - next) < 0.05
+                    }
+                    if (landed >= 0) {
+                        scanFreq = next
+                        scanFreqText = formatFreq(scanFreq)
+                        lockOnto(landed)
+                        return
+                    }
+                }
+                scanFreq = next
                 scanFreqText = formatFreq(scanFreq)
                 main.postDelayed(this, SCAN_TICK_MS)
             }
@@ -247,20 +275,38 @@ class RadioEngine private constructor(private val appContext: Context) {
         main.postDelayed(tick, SCAN_TICK_MS)
     }
 
-    /** Called when the button is released: locks onto the nearest station. */
-    fun stopScan() {
-        if (!scanActive) return
+    /** Index of the first station in (from, to] going the scan's way, or -1. */
+    private fun stationBetween(from: Double, to: Double, dir: Int): Int {
+        var best = -1
+        var bestDistance = Double.MAX_VALUE
+        STATIONS.forEachIndexed { i, station ->
+            val f = station.freq.toDoubleOrNull() ?: return@forEachIndexed
+            val ahead = (f - from) * dir
+            val reach = (to - from) * dir
+            if (ahead > 1e-6 && ahead <= reach + 1e-6 && ahead < bestDistance) {
+                bestDistance = ahead
+                best = i
+            }
+        }
+        return best
+    }
+
+    private fun lockOnto(target: Int) {
         scanActive = false
         RadioEffects.scanning = false
         scanTick?.let { main.removeCallbacks(it) }
         scanTick = null
-
-        val target = nearestStationTo(scanFreq)
         if (target == stationIndex) return
         Sfx.stationBlip(appContext)
         stationIndex = target
         prefs.edit().putInt(KEY_STATION, target).apply()
         requestTune()
+    }
+
+    /** Pressing an arrow mid-scan stops it on the nearest station to where the dial is. */
+    fun stopScan() {
+        if (!scanActive) return
+        lockOnto(nearestStationTo(scanFreq))
     }
 
     /** Stops a scan without tuning anywhere - for the screen going away mid-hold. */

@@ -1,9 +1,52 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.4.0** (versionCode 12) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.5.0** (versionCode 13) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Dial order, scan-to-station, darker vinyl, icon rebuild (2.5.0)
+
+**Presets are in dial order now**, and three stations moved:
+
+| Preset | Dial | Call | Genre |
+|---|---|---|---|
+| 1 | 89.7 | WFLN | Grunge |
+| 2 | **93.3** (was 95.7) | WJAM | R&B |
+| 3 | 97.9 | WFLO | Hip-Hop |
+| 4 | **100.9** (was 98.5) | WKIX | Country |
+| 5 | 102.7 | WFLY | Pop |
+| 6 | **105.5** (was 99.1) | WXRX | Alt Rock |
+
+- Because station slots changed, a one-time migration (`migrateStationOrder`,
+  flag `station_order_v25`) moves the saved last station and the per-station
+  Lo-Fi settings to each station's new slot. Nothing is lost.
+- **Android Auto tiles were stale** - they still showed the pre-2.4.0 numbers
+  and a different genre order. All six `station_tile_N.png` were redrawn to
+  match the dial.
+
+**Seek is now scan-to-station.** Tap = one step, as before. Press, hold for
+~1/3 s and release: the dial rolls by itself (static over the top) and stops
+on the next station in that direction. It wraps at both ends of the band.
+66.6 WHEL counts as a station, so a scan lands on it going down from Grunge
+or going up from Alt Rock. Pressing either arrow mid-scan stops it on the
+nearest station. The old hold-to-roll behavior is gone.
+Simulated stop times: neighbours 0.4-0.9 s; Grunge down to WHEL 4.6 s.
+
+**Faceplate vinyl is near-black** (leather x0.30, grain kept) in `headunit_on`,
+`headunit_edge_top/bottom` and `headunit_off_mount`. The unit itself is
+untouched; the edges are feathered.
+
+**App icon rebuilt.** The 2.3.0 icon used an XML bitmap wrapper plus an empty
+vector, and did not load on Joel's launcher (stock robot showed). It is now
+plain PNG layers: `mipmap-nodpi/ic_launcher_foreground.png` (432 px) over a
+solid `#1A1D20` background, plus legacy `ic_launcher.png` and
+`ic_launcher_round.png` in every density, and `android:roundIcon`.
+**Delete** `res/drawable/ic_launcher_background.xml`,
+`res/drawable/ic_launcher_foreground.xml` and
+`res/drawable-nodpi/ic_launcher_logo.webp`.
+Launchers cache icons - if the old one lingers after install, uninstall and
+reinstall or restart the launcher.
 
 ### Seek, the hidden station, and a renumbered dial (2.4.0, session B)
 
@@ -88,8 +131,6 @@ Dragging previews at the **loud** end, which is the one worth judging.
 Note: the static settings are stored under new keys, so Static Volume and
 Static Time come back at their defaults after this update. Everything else
 (year, folder, Lo-Fi, Bass/Treble, commercials) is untouched.
-
-### Setup polish + sound effects + app icon (2.3.0, session A)
 
 ### Setup polish + sound effects + app icon (2.3.0, session A)
 
@@ -246,11 +287,12 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `AudioEffects.kt` | Static, Lo-Fi, Bass/Treble and commercial-boost DSP + every effect setting. |
 | `Sfx.kt` | One-shot SoundPool wrapper - click, crackle, station blip. |
 | `res/raw/silence_loop.ogg` | **New.** 10s of silence (5 KB) the hidden station loops under its static. |
-| `res/drawable-nodpi/headunit_on.webp` | The faceplate picture (374 KB). |
+| `res/drawable-nodpi/headunit_on.webp` | The faceplate picture (312 KB). |
 | `res/drawable-nodpi/headunit_edge_*.webp` | Vinyl slices that fill above and below. |
 | `res/drawable-nodpi/headunit_off_mount.webp` | The empty mounting cage, shown when the faceplate is ejected. |
-| `res/drawable-nodpi/ic_launcher_logo.webp` | **New.** The app icon art, cropped from the "90s WJOL" badge. |
-| `res/drawable/ic_launcher_background.xml` / `ic_launcher_foreground.xml` | **Changed.** Background now wraps the logo bitmap; foreground is an empty vector. |
+| `res/mipmap-nodpi/ic_launcher_foreground.png` | **Changed (2.5.0).** App icon art, cropped from the "90s WJOL" badge. |
+| `res/mipmap-*/ic_launcher*.png`, `res/mipmap-anydpi-v26/ic_launcher*.xml`, `res/values/ic_launcher_background.xml` | **New (2.5.0).** PNG icon layers, legacy and round icons, background color. |
+| `res/drawable-nodpi/station_tile_*.png` | Android Auto preset tiles - redrawn in 2.5.0 to match the dial. |
 | `res/raw/sfx_click.wav`, `sfx_crackle.wav`, `sfx_station_blip.wav` | **New.** Synthesized SFX, 1.5-22 KB each. |
 
 ## Swapping in a new faceplate picture
@@ -268,6 +310,8 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 4. Re-encode the song library to 128 kbps (`Compress-Audio.ps1` delivered). Joel has run this.
 5. Remaining theme polish.
 6. Future: 6-disc CD changer mode; more faceplate photos. (The off-state picture is done - it became the ejected mount.)
+1b. ~~Confirm Android Auto in the Traverse~~ - confirmed working (Joel, Dec 6).
+3b. ~~YTGrab 10-year batch~~ - confirmed downloaded (Joel, Dec 6).
 7. ~~Hold-to-seek, dual-range static volume, static coverage model, hidden
    station~~ - all done in 2.4.0.
 8. **Wordmark logo.** The square "90s WJOL" badge mark could become a
@@ -277,6 +321,8 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
    pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.5.0 is compile-checked only. The scan logic was simulated (all 14 station/direction pairs stop correctly, wrap included) but not run on a phone. The new seek gesture is a simpler loop than 2.4.0's: it measures press length on release.
+- The icon fix is a best-fit guess: 2.3.0's icon failed to load for an unknown reason on Joel's launcher. If the stock robot still shows after a clean install, the next step is checking `adb logcat` for resource errors.
 - 2.4.0 has not been through a GitHub Actions build or run on a device.
   Everything in it is compile-checked against the real Android 34 APIs and the
   new maths is verified numerically, but **none of it has been heard**.
@@ -288,8 +334,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
   media3's `DefaultDataSource` and on `REPEAT_MODE_ONE` looping the silent
   file without ever firing `STATE_ENDED`. Both are standard behaviour, neither
   is proven here. If WHEL is silent, that chain is the thing to check.
-- The seek band is a straight line from 66.6 to 107.9 with no wrap, so holding
-  an arrow at either end just parks the dial there.
+- The seek band runs 66.6 to 107.9 and wraps. WHEL is one scan from Grunge (down) or Alt Rock (up), so it is easy to find; if that feels too easy, make the scan skip it some of the time.
 - Static's settings moved to new preference keys, so Static Volume and Static
   Time reset to defaults on this update.
 - 2.3.0 has not been through a GitHub Actions build or run on a device yet -
@@ -314,6 +359,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 ## Key decisions and naming rules
 - App name **90s WJOL**, package `com.joel.wjol`. Landscape-only phone UI, full screen.
 - Song folder layout: `<root>/<Year>/<Genre>/Artist - Song.mp3`; commercials in `<root>/Commercials/`.
+- Preset order is dial order (low to high). Adding a station means inserting it at its sorted slot, and the saved per-slot settings then need a migration like `migrateStationOrder`.
 - Genre folders: Country, Pop, Alternative Rock, Grunge, R&B, Hip-Hop.
 - No song skip anywhere - only station presets and station up/down.
 - Android Auto shows Google's media player; a custom car screen would need the map-surface workaround (Route C) and is not planned. The app's only picture on the car screen is the square now-playing art.
@@ -329,6 +375,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
   bumping `VISIBLE_STATIONS` and inserting before the hidden one.
 - Dial numbers and call letters are cosmetic. `folder` is the only field that
   touches disk, so the dial can be renumbered freely.
+- The Android Auto tiles are static PNGs. Any change to a station's number or genre means redrawing `station_tile_N.png`.
 - Media IDs: `root`, `stations`, `years`, `station:<0-5>[@year]`, `year:<1990-1999>`, `setup`.
 - Debug build (`assembleDebug`) signed with the shared keystore via secrets `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keystore lives at `C:\Users\Joel\.androidkeys\shared-release.jks`, alias `shared`.
 - Sideloaded, so Android Auto needs **Developer settings → Unknown sources** on the phone.
@@ -337,6 +384,6 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - SFX scope is deliberate: transport controls and Setup's primary action
   buttons get a click; sliders, switches, and the year menu don't, so tuning a
   setting doesn't turn into a noise generator.
-- The app icon is full-bleed with an empty adaptive-icon foreground layer, not
-  a shrunk logo on a padded background - matches how most real app icons are
-  built, and avoids the icon looking like a stamp floating in a circle.
+- The app icon is the full-bleed badge as the adaptive foreground (PNG) over a
+  solid `#1A1D20` background, plus legacy and round PNGs. 2.3.0's XML-bitmap
+  wrapper approach did not load on Joel's launcher, so keep icons as plain PNGs.

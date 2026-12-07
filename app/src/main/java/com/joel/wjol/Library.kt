@@ -13,17 +13,19 @@ import java.util.concurrent.ConcurrentHashMap
 data class Station(val freq: String, val name: String, val folder: String, val call: String)
 
 val STATIONS = listOf(
-    Station("98.5", "Country", "Country", "WKIX"),
-    Station("102.7", "Pop", "Pop", "WFLY"),
-    Station("99.1", "Alt Rock", "Alternative Rock", "WXRX"),
+    // Preset order is dial order, low to high.
     Station("89.7", "Grunge", "Grunge", "WFLN"),
-    Station("95.7", "R&B", "R&B", "WJAM"),
+    Station("93.3", "R&B", "R&B", "WJAM"),
     Station("97.9", "Hip-Hop", "Hip-Hop", "WFLO"),
+    Station("100.9", "Country", "Country", "WKIX"),
+    Station("102.7", "Pop", "Pop", "WFLY"),
+    Station("105.5", "Alt Rock", "Alternative Rock", "WXRX"),
 
     // Hidden. No preset button, no entry in Setup, nothing in Android Auto's
     // station list, and the arrow buttons step straight past it. The only way
-    // to it is to hold the seek button down and ride the dial off the bottom
-    // of the band. It carries no songs and no commercials - just dead air.
+    // to it is to hold a seek button and let the scan land on it (down from the
+    // lowest preset, or up past the top of the band and around). It carries no
+    // songs and no commercials - just dead air.
     Station("66.6", "All Michael All The Time", "", "WHEL"),
 )
 
@@ -93,10 +95,37 @@ const val KEY_STATION = "station"
 const val KEY_FACEPLATE_MOUNTED = "faceplate_mounted"
 /** One-time flag: moves an existing install onto the new call-letter default. */
 const val KEY_FACEPLATE_CALL_MIGRATED = "faceplate_call_migrated"
+/** One-time flag: remaps saved per-station settings after the dial was reordered. */
+const val KEY_STATION_ORDER_V25 = "station_order_v25"
 const val COMMERCIALS_FOLDER = "Commercials"
 const val DEFAULT_YEAR = "1995"
 /** Where the "Check for update" button in Setup sends you. */
 const val GITHUB_ACTIONS_URL = "https://github.com/GentlemanJoel/90s-WJOL/actions"
+
+/**
+ * v2.5.0 put the presets in dial order. Anything saved by station position
+ * (the last station, per-station Lo-Fi) is moved to the station's new slot once.
+ * Old order: Country, Pop, Alt Rock, Grunge, R&B, Hip-Hop.
+ */
+fun migrateStationOrder(context: Context) {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    if (prefs.getBoolean(KEY_STATION_ORDER_V25, false)) return
+    val newIndexOfOld = intArrayOf(3, 4, 5, 0, 1, 2)
+    val ed = prefs.edit()
+    ed.putBoolean(KEY_STATION_ORDER_V25, true)
+    val oldStation = prefs.getInt(KEY_STATION, 0)
+    if (oldStation in newIndexOfOld.indices) ed.putInt(KEY_STATION, newIndexOfOld[oldStation])
+    for (old in newIndexOfOld.indices) {
+        val n = newIndexOfOld[old]
+        val iKey = "fx_lofi_st_i_"
+        val cKey = "fx_lofi_st_c_"
+        if (prefs.contains("$iKey$old")) ed.putFloat("$iKey$n", prefs.getFloat("$iKey$old", 0.7f))
+        else ed.remove("$iKey$n")
+        if (prefs.contains("$cKey$old")) ed.putBoolean("$cKey$n", prefs.getBoolean("$cKey$old", false))
+        else ed.remove("$cKey$n")
+    }
+    ed.apply()
+}
 
 data class Song(val uri: Uri, val artist: String, val title: String)
 
