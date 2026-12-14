@@ -1,4 +1,4 @@
-"""Builds the v2.7.0 faceplate pictures.
+"""Builds the faceplate pictures (v2.9.0).
 
 Input : the v2.5/2.6 headunit_on / headunit_off_mount webp files (2172 x 724)
 Output: edited classic picture, a baked "powered off" picture with every green
@@ -20,30 +20,65 @@ mount = np.array(Image.open(SRC_MOUNT).convert('RGB')).astype(np.float32)
 H0, W0 = on.shape[:2]
 
 # ---------------------------------------------------------------- left column
-# slot interior x 117..216. Rebuild: top bevel | dark filler | squashed slider | bottom bevel
+# slot interior x 117..216. v2.9: the groove is shortened so it holds only the
+# slider; above it the brushed plate continues and the eject key sits on it.
 X0, X1 = 117, 216
+W = X1 - X0
 col = on[:, X0:X1].copy()
 newcol = col.copy()
-segA = col[140:156]
+YG, CAP = 252, 18                                     # new groove top, cap height
+FX0, FX1 = 112, 226                                   # groove incl. its outer rims + shadow
+cap = on[138:138 + CAP, FX0:FX1].copy()               # the slot's rounded top end
+gx = np.clip((cap[..., 1] - np.maximum(cap[..., 0], cap[..., 2]) - 8) / 40, 0, 1)
+cap[..., 1] = cap[..., 1] * (1 - gx) + np.maximum(cap[..., 0], cap[..., 2]) * gx  # no green spill
 band = col[480:493]                                   # plain dark recess
-filler = cv2.resize(band, (X1 - X0, 144), interpolation=cv2.INTER_LINEAR)
+filler = cv2.resize(band, (W, 306 - (YG + CAP)), interpolation=cv2.INTER_LINEAR)
 assembly = col[190:478]
-assembly_new = cv2.resize(assembly, (X1 - X0, 178), interpolation=cv2.INTER_AREA)
+assembly_new = cv2.resize(assembly, (W, 178), interpolation=cv2.INTER_AREA)
 segD = col[478:505]
-newcol[140:156] = segA
-newcol[156:300] = filler
+newcol[YG + CAP:306] = filler
 newcol[300:478] = assembly_new
+for i, r in enumerate(range(300, 306)):               # soften the join
+    w = (i + 1) / 7
+    newcol[r] = filler[r - (YG + CAP)] * (1 - w) + assembly_new[r - 300] * w
 newcol[478:505] = segD
 on[:, X0:X1] = newcol
 
-# eject key: a copy of a preset key, rounded, in the freed space
-KEY = (125, 152, 207, 234)
-src_key = on[258:388, 1185:1315]
+# brushed metal where the top of the groove used to be: each row is the plate
+# just left and right of the column, mirrored and stretched, cross-faded
+FT = 118
+FW = FX1 - FX0
+t = (np.arange(FW) + 0.5) / FW
+wl = (0.5 * (1 + np.cos(np.pi * t)))[:, None]
+for r in range(FT, YG + CAP):
+    lm = on[r, 92:FX0][::-1][None]
+    rm = on[r, FX1 + 1:256][::-1][None]
+    fl = cv2.resize(lm, (FW, 1), interpolation=cv2.INTER_LINEAR)[0]
+    fr = cv2.resize(rm, (FW, 1), interpolation=cv2.INTER_LINEAR)[0]
+    fill = fl * wl + fr * (1 - wl)
+    v = min(1.0, (r - FT + 1) / 8)                    # fade in from the original above
+    if r < YG:
+        on[r, FX0:FX1] = on[r, FX0:FX1] * (1 - v) + fill * v
+    else:
+        on[r, FX0:FX1] = fill                         # cap corners show plate
+# paste the cap (rims included) with its rounded top corners
+cm = Image.new('L', (FW, CAP * 2), 0)
+ImageDraw.Draw(cm).rounded_rectangle((1, 0, 106, CAP * 2 - 1), radius=11, fill=255)
+cm = np.array(cm.filter(ImageFilter.GaussianBlur(0.8))).astype(np.float32)[:CAP, :, None] / 255
+on[YG:YG + CAP, FX0:FX1] = on[YG:YG + CAP, FX0:FX1] * (1 - cm) + cap * cm
+
+# eject key: a copy of a preset key (with its dark well), on the plate, with a shadow
+KEY = (125, 148, 207, 225)
 kw, kh = KEY[2] - KEY[0], KEY[3] - KEY[1]
+src_key = on[256:384, 1181:1318]
 key = cv2.resize(src_key, (kw, kh), interpolation=cv2.INTER_AREA)
+sh = Image.new('L', (W0, H0), 0)
+ImageDraw.Draw(sh).rounded_rectangle((KEY[0] - 1, KEY[1] + 3, KEY[2] + 1, KEY[3] + 5), radius=12, fill=255)
+sh = np.array(sh.filter(ImageFilter.GaussianBlur(4))).astype(np.float32)[..., None] / 255
+on = on * (1 - 0.65 * sh)
 mask = Image.new('L', (kw, kh), 0)
-ImageDraw.Draw(mask).rounded_rectangle((0, 0, kw - 1, kh - 1), radius=11, fill=255)
-mask = np.array(mask.filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32)[..., None] / 255
+ImageDraw.Draw(mask).rounded_rectangle((0, 0, kw - 1, kh - 1), radius=10, fill=255)
+mask = np.array(mask.filter(ImageFilter.GaussianBlur(0.9))).astype(np.float32)[..., None] / 255
 region = on[KEY[1]:KEY[3], KEY[0]:KEY[2]]
 on[KEY[1]:KEY[3], KEY[0]:KEY[2]] = region * (1 - mask) + key * mask
 
@@ -88,7 +123,18 @@ def make_off(img):
         out[y0:y1, x0:x1] = sub * GENERAL * (1 - m3) + sub * k * m3
     return out, report
 
+# The unit's outline (outer edge of its chrome frame). Outside it is dash.
+UNIT_BOX, UNIT_R = (57, 89, 2117, 585), 22
+def unit_mask(feather):
+    m = Image.new('L', (W0, H0), 0)
+    ImageDraw.Draw(m).rounded_rectangle(UNIT_BOX, radius=UNIT_R, fill=255)
+    if feather:
+        m = m.filter(ImageFilter.GaussianBlur(feather))
+    return np.array(m).astype(np.float32)[..., None] / 255
+UM_SOFT = unit_mask(2.0)
+
 off, rep = make_off(on)
+off = on * (1 - UM_SOFT) + off * UM_SOFT              # dash unchanged when off
 print('green peaks before dimming', rep)
 
 def save_webp(arr, name, q=84):
@@ -114,9 +160,13 @@ def flip_keep_arrows(arr):
         f[y0:y1, a:b] = f[y0:y1, a:b][:, ::-1]      # arrows must still point the right way
     return f
 
-k_on = blackify(on, (34, 58, 2138, 668))
-k_off = blackify(off, (34, 58, 2138, 668))
-k_mount = blackify(mount, (30, 56, 2142, 660))
+UM_HARD = unit_mask(0.7)
+MM = Image.new('L', (W0, H0), 0)
+ImageDraw.Draw(MM).rounded_rectangle((45, 70, 2129, 646), radius=10, fill=255)
+MM = np.array(MM.filter(ImageFilter.GaussianBlur(0.7))).astype(np.float32)[..., None] / 255
+k_on = on * UM_HARD                                   # pure black outside the unit
+k_off = off * UM_HARD
+k_mount = mount * MM                                  # pure black outside the opening
 save_webp(k_on, 'headunit_k_on.webp', 86)
 save_webp(k_off, 'headunit_k_off.webp', 82)
 save_webp(k_mount, 'headunit_k_mount.webp', 82)
@@ -124,6 +174,8 @@ save_webp(flip_keep_arrows(k_on), 'headunit_kf_on.webp', 86)
 save_webp(flip_keep_arrows(k_off), 'headunit_kf_off.webp', 82)
 save_webp(k_mount[:, ::-1], 'headunit_kf_mount.webp', 82)
 Image.fromarray(np.clip(flip_keep_arrows(k_on), 0, 255).astype(np.uint8)).save('/tmp/claude-0/work/preview_kf_on.png')
+Image.fromarray(np.clip(k_off, 0, 255).astype(np.uint8)).save('/tmp/claude-0/work/preview_k_off.png')
+Image.fromarray(np.clip(k_mount, 0, 255).astype(np.uint8)).save('/tmp/claude-0/work/preview_k_mount.png')
 
 # ---------------------------------------------------------------- car variants
 def U(y, s):
@@ -131,7 +183,7 @@ def U(y, s):
 
 # protected zones: x range, protected source rows, anchor rows where it rejoins the uniform stretch
 ZONES = {
-    'key':   dict(x=(117, 216),  p=(152, 234), ya=140, yb=505, tile=False),
+    'key':   dict(x=(112, 226),  p=(148, 225), ya=140, yb=505, tile=False),
     'knob':  dict(x=(216, 440),  p=(302, 524), ya=240, yb=544, tile=True, mt=14, mb=4),
     'power': dict(x=(1883, 2125), p=(258, 522), ya=212, yb=545, tile=True, mt=10, mb=4),
 }

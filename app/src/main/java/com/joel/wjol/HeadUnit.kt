@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -224,34 +225,190 @@ fun HeadUnitFaceplate(
                 .size(drawnW, drawnH)
         )
 
+        fun spot(s: HuSpot): Modifier = Modifier
+            .offset(x = drawnW * s.l, y = top + drawnH * s.t)
+            .size(drawnW * s.w, drawnH * s.h)
+
+        // ---- The faceplate. Picture, glass, key legends and plate all live in
+        // ONE layer, so going in or coming out it slides and fades as a single
+        // solid piece instead of the parts arriving at different times. ----
         if (seated > 0.01f) {
-            Image(
-                painter = painterResource(layout.on),
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier
-                    .wrapContentSize(Alignment.TopStart, unbounded = true)
-                    .offset(x = drawnW * 0.05f * (1f - seated), y = top)
-                    .size(drawnW, drawnH)
-                    .alpha(seated)
-            )
-            if (offFade > 0.01f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = drawnW.toPx() * 0.05f * (1f - seated)
+                        alpha = seated
+                    }
+            ) {
                 Image(
-                    painter = painterResource(layout.off),
+                    painter = painterResource(layout.on),
                     contentDescription = null,
                     contentScale = ContentScale.FillBounds,
                     modifier = Modifier
                         .wrapContentSize(Alignment.TopStart, unbounded = true)
-                        .offset(x = drawnW * 0.05f * (1f - seated), y = top)
+                        .offset(y = top)
                         .size(drawnW, drawnH)
-                        .alpha(seated * offFade)
                 )
+                if (offFade > 0.01f) {
+                    Image(
+                        painter = painterResource(layout.off),
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .wrapContentSize(Alignment.TopStart, unbounded = true)
+                            .offset(y = top)
+                            .size(drawnW, drawnH)
+                            .alpha(offFade)
+                    )
+                }
+
+                // ---- Off: the baked picture above already dims the unit and
+                // every green glow to one level; the glass gets blacked out here.
+                if (!isPoweredOn) {
+                    Box(
+                        spot(layout.lcd)
+                            .clip(RoundedCornerShape(drawnH * 0.012f))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                    )
+                }
+
+                // ---- The display ----
+                if (isPoweredOn) {
+                    val density = LocalDensity.current
+                    val lcdH = drawnH * layout.lcd.h
+                    // While seeking, the glass shows the dial rolling rather than
+                    // the station it left behind.
+                    val scanning = engine.scanActive
+                    val station = STATIONS[stationIndex]
+                    val freqLine = if (scanning) engine.scanFreqText else station.freq
+                    val secondLine = when {
+                        scanning -> "SEEKING"
+                        style.useCallLetters -> station.call
+                        else -> station.name.uppercase()
+                    }
+                    Column(
+                        modifier = spot(layout.lcd).padding(
+                            horizontal = lcdH * 0.10f,
+                            vertical = lcdH * 0.05f
+                        ),
+                        verticalArrangement =
+                            if (style.showTrack) Arrangement.Top else Arrangement.Center
+                    ) {
+                        if (style.showTrack) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = freqLine,
+                                    color = LCD_BRIGHT,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = with(density) { (lcdH * 0.34f).toSp() },
+                                    maxLines = 1,
+                                    modifier = Modifier.align(Alignment.TopStart)
+                                )
+                                if (style.showYear) {
+                                    Text(
+                                        text = year,
+                                        color = LCD_DIM,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = with(density) { (lcdH * 0.15f).toSp() },
+                                        maxLines = 1,
+                                        modifier = Modifier.align(Alignment.TopEnd)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = secondLine,
+                                color = LCD_BRIGHT,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = with(density) { (lcdH * 0.16f).toSp() },
+                                maxLines = 1
+                            )
+                            MarqueeLine(
+                                text = if (scanning) "SEEKING..."
+                                       else headUnitStatus(hasFolder, loading, currentSong, isCommercial),
+                                color = LCD_DIM,
+                                fontSize = with(density) { (lcdH * 0.13f).toSp() }
+                            )
+                        } else {
+                            // Station only, centred on the glass and sized up to
+                            // use the room the year and track line used to take.
+                            Text(
+                                text = freqLine,
+                                color = LCD_BRIGHT,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = with(density) { (lcdH * 0.46f).toSp() },
+                                maxLines = 1
+                            )
+                            Text(
+                                text = secondLine,
+                                color = LCD_BRIGHT,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = with(density) { (lcdH * 0.22f).toSp() },
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // ---- Preset keys (what they look like; the touch targets are
+                // below, outside the layer) ----
+                // Classic: only the selected one lights. Alpine: while the radio
+                // is on every key is backlit a dim green and the selected one is
+                // bright. With the radio off the numbers read as printed legends.
+                layout.presets.forEachIndexed { i, s ->
+                    val selected = isPoweredOn && i == stationIndex
+                    val backlit = isPoweredOn && alpinePresets
+                    Box(
+                        modifier = spot(s)
+                            .clip(RoundedCornerShape(drawnH * 0.022f))
+                            .background(
+                                when {
+                                    // Selected: solid bright green, same as the power icon.
+                                    selected -> Color(0xFF2BFF4F).copy(alpha = 0.88f)
+                                    backlit -> Color(0xFF1F7A38).copy(alpha = 0.45f)
+                                    else -> Color.Transparent
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = (i + 1).toString(),
+                            color = when {
+                                selected -> Color(0xFF04210C)
+                                backlit -> Color(0xFF8FD3A1)    // soft lit green
+                                isPoweredOn -> Color(0xFF8E9996) // classic, unlit key
+                                else -> Color(0xFF6F7A77)       // radio off: printed legend
+                            },
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = with(LocalDensity.current) { (drawnH * s.h * 0.40f).toSp() }
+                        )
+                    }
+                }
+
+                // ---- The 90s WJOL plate (a label only; it does not eject) ----
+                Box(
+                    spot(layout.plate),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "90s WJOL",
+                        color = if (isPoweredOn) LCD_BRIGHT else Color(0xFF4B5A57),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = with(LocalDensity.current) {
+                            (drawnH * layout.plate.h * 0.80f).toSp()
+                        },
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
-
-        fun spot(s: HuSpot): Modifier = Modifier
-            .offset(x = drawnW * s.l, y = top + drawnH * s.t)
-            .size(drawnW * s.w, drawnH * s.h)
 
         // ---- Ejected: the only thing that works is putting it back on ----
         if (!isMounted) {
@@ -262,136 +419,19 @@ fun HeadUnitFaceplate(
             return@BoxWithConstraints
         }
 
-        // ---- Off: the baked picture above already dims the unit and every
-        // green glow to one level; the glass gets blacked out here. ----
-        if (!isPoweredOn) {
-            Box(
-                spot(layout.lcd)
-                    .clip(RoundedCornerShape(drawnH * 0.012f))
-                    .background(Color.Black.copy(alpha = 0.72f))
-            )
-        }
-
-        // ---- The display ----
-        if (isPoweredOn) {
-            val density = LocalDensity.current
-            val lcdH = drawnH * layout.lcd.h
-            // While seeking, the glass shows the dial rolling rather than the
-            // station it left behind.
-            val scanning = engine.scanActive
-            val station = STATIONS[stationIndex]
-            val freqLine = if (scanning) engine.scanFreqText else station.freq
-            val secondLine = when {
-                scanning -> "SEEKING"
-                style.useCallLetters -> station.call
-                else -> station.name.uppercase()
-            }
-            Column(
-                modifier = spot(layout.lcd).padding(
-                    horizontal = lcdH * 0.10f,
-                    vertical = lcdH * 0.05f
-                ),
-                verticalArrangement =
-                    if (style.showTrack) Arrangement.Top else Arrangement.Center
-            ) {
-                if (style.showTrack) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = freqLine,
-                            color = LCD_BRIGHT,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = with(density) { (lcdH * 0.34f).toSp() },
-                            maxLines = 1,
-                            modifier = Modifier.align(Alignment.TopStart)
-                        )
-                        if (style.showYear) {
-                            Text(
-                                text = year,
-                                color = LCD_DIM,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = with(density) { (lcdH * 0.15f).toSp() },
-                                maxLines = 1,
-                                modifier = Modifier.align(Alignment.TopEnd)
-                            )
-                        }
-                    }
-                    Text(
-                        text = secondLine,
-                        color = LCD_BRIGHT,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = with(density) { (lcdH * 0.16f).toSp() },
-                        maxLines = 1
-                    )
-                    MarqueeLine(
-                        text = if (scanning) "SEEKING..."
-                               else headUnitStatus(hasFolder, loading, currentSong, isCommercial),
-                        color = LCD_DIM,
-                        fontSize = with(density) { (lcdH * 0.13f).toSp() }
-                    )
-                } else {
-                    // Station only, centred on the glass and sized up to use the
-                    // room the year and track line used to take.
-                    Text(
-                        text = freqLine,
-                        color = LCD_BRIGHT,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = with(density) { (lcdH * 0.46f).toSp() },
-                        maxLines = 1
-                    )
-                    Text(
-                        text = secondLine,
-                        color = LCD_BRIGHT,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = with(density) { (lcdH * 0.22f).toSp() },
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        // ---- Preset buttons ----
-        // Classic: only the selected one lights. Alpine: while the radio is on
-        // every number glows a dim green and the selected one is bright, the
-        // way the old decks backlit their keys.
+        // ---- Touch targets: invisible boxes over the pictured controls ----
         layout.presets.forEachIndexed { i, s ->
-            val selected = isPoweredOn && i == stationIndex
-            val backlit = isPoweredOn && alpinePresets
             Box(
-                modifier = spot(s)
+                spot(s)
                     .clip(RoundedCornerShape(drawnH * 0.022f))
-                    .background(
-                        when {
-                            // Selected: solid bright green, same as the power icon.
-                            selected -> Color(0xFF2BFF4F).copy(alpha = 0.88f)
-                            backlit -> Color(0xFF1F7A38).copy(alpha = 0.45f)
-                            else -> Color.Transparent
-                        }
-                    )
                     .clickable {
                         Sfx.click(context)
                         engine.selectStation(i)
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = (i + 1).toString(),
-                    color = when {
-                        selected -> Color(0xFF04210C)
-                        backlit -> Color(0xFFD2FFDC)
-                        else -> Color(0xFFC3CCCC)
-                    },
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = with(LocalDensity.current) { (drawnH * s.h * 0.40f).toSp() }
-                )
-            }
+                    }
+            )
         }
 
-        // ---- Station up / down (hold to seek), power, and the Setup knob ----
+        // Station up / down (hold to seek), power, and the Setup knob
         Box(spot(layout.prev).seekButton(engine, context, -1))
         Box(spot(layout.next).seekButton(engine, context, 1))
         Box(
@@ -403,9 +443,9 @@ fun HeadUnitFaceplate(
                 .clickable { Sfx.click(context); onOpenSetup() }
         )
 
-        // ---- Eject key (top left, where the slider's top used to be). Takes
-        // the faceplate off; the radio goes with it, since nothing is left to
-        // work it. Tap the empty mount to put it back. ----
+        // Eject key (on the plate above the slider). Takes the faceplate off;
+        // the radio goes with it, since nothing is left to work it. Tap the
+        // empty mount to put it back.
         Box(
             spot(layout.eject)
                 .clip(RoundedCornerShape(drawnH * 0.02f))
@@ -415,24 +455,6 @@ fun HeadUnitFaceplate(
                     onMountedChange(false)
                 }
         )
-
-        // ---- The 90s WJOL plate (a label only; it no longer ejects) ----
-        Box(
-            spot(layout.plate),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "90s WJOL",
-                color = if (isPoweredOn) LCD_BRIGHT else Color(0xFF4B5A57),
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = with(LocalDensity.current) {
-                    (drawnH * layout.plate.h * 0.80f).toSp()
-                },
-                maxLines = 1,
-                softWrap = false
-            )
-        }
     }
 }
 

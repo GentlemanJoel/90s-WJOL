@@ -1,9 +1,18 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.8.0** (versionCode 16). 2.7.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.9.0** (versionCode 17). 2.8.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Off-state fix, eject key on the plate, solid black, one-piece eject, icon (2.9.0)
+
+- **Off state:** the baked off pictures now dim only the unit (inside its chrome outline, `UNIT_BOX` in `build_faceplates.py`). Before, the whole picture was dimmed to 62%, so the dash around the unit showed as a dark rectangle against the vinyl strips when the radio was off.
+- **Groove holds only the slider.** The groove now starts at row 252 (was 140); above it the brushed plate is rebuilt from the metal either side of the column, and the **eject key sits on the plate** with a drop shadow (`KEY = (125,148,207,225)`). The eject touch spot moved with it (`HuLayouts.kt` regenerated).
+- **Sizes 5 and 6 are solid black** right up to the unit's chrome edge (no vinyl pocket or texture). Ejected, black right up to the mounting opening.
+- **Preset legends:** lit (Alpine, unselected) numbers are a soft green `#8FD3A1` (were near-white); classic unlit `#8E9996`; radio off `#6F7A77`, a printed-legend gray (was `#C3CCCC`). Selected key unchanged.
+- **Eject / insert move as one piece:** the picture, glass text, key legends and plate are drawn in one `graphicsLayer` that slides and fades together. Touch targets sit outside that layer and only exist while the face is seated.
+- **App icon, second pass:** the 2.8.0 crop cut into the "9"; now the full uncropped art at 256/432 with rounded corners on a near-black background (`#040406`), so the whole badge sits inside One UI's squircle.
 
 ### Black surround, flip, preset colors, hold-to-scan, icon fit (2.8.0)
 
@@ -384,7 +393,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 ## Open backlog
 0. ~~In-app updater~~ - done in 2.6.0 (needs a public repo).
 0b. ~~Car-mode faceplate~~ - sizes 2-4 judged too chunky; Joel prefers size 1 geometry. 2.8.0 adds sizes 5 (black surround) and 6 (flipped); sizes can be re-tuned (`build_faceplates.py`, `s` values).
-0c. ~~Launcher icon crops the logo~~ - fixed in 2.8.0 (foreground scaled into the safe zone). Joel to confirm on the S22 home screen.
+0c. ~~Launcher icon crops the logo~~ - 2.8.0 was still cut off (its crop clipped the "9"); redone in 2.9.0 with the full art. Joel to confirm.
 0d. S22 mirroring notes: Screen2Auto/AA Mirror were reinstalled with KingInstaller + Shizuku and now work; touch needs Screen2Auto > Other settings > Alternative touch profile 3 (Honor/Asus). Share "Entire screen", not a single app.
 1. Confirm Android Auto in the Traverse (the build is green and installs; in-car behavior still unconfirmed).
 2. ~~"Check for update" button in Setup~~ - done in 2.3.0.
@@ -403,6 +412,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
    pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.9.0: pictures checked as images only; the one-layer eject animation and the new key positions have not been seen on a phone. Car sizes 2-4 show a faint column seam in the metal beside the eject key (the column is warped separately).
 - 2.7.0 is NOT compiled - the build sandbox has no Android SDK, so unlike earlier versions this was only read through, not type-checked. Expect to look at the first GitHub Actions run. Riskiest bits: `HeadUnit.kt` (oversized picture via `wrapContentSize(unbounded = true)`) and the generated `HuLayouts.kt`.
 - The three new sounds have not been heard on a phone speaker.
 - The car-size pictures show faint seams in the metal beside the knob and power button (tiled plate). Cosmetic.

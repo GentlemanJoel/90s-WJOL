@@ -51,7 +51,7 @@ object HuLayouts {
             knob = HuSpot(0.10221f, 0.41713f, 0.20626f, 0.72928f),
             plate = HuSpot(0.79328f, 0.18508f, 0.93692f, 0.28039f),
             unit = HuSpot(0.02762f, 0.08287f, 0.97238f, 0.91713f),
-            eject = HuSpot(0.05755f, 0.20994f, 0.09530f, 0.32320f)
+            eject = HuSpot(0.05755f, 0.20442f, 0.09530f, 0.31077f)
         ),
         HuLayout(
             label = "Size 2 - Car S",
@@ -73,7 +73,7 @@ object HuLayouts {
             knob = HuSpot(0.10221f, 0.44594f, 0.20626f, 0.70423f),
             plate = HuSpot(0.79328f, 0.17429f, 0.93692f, 0.27291f),
             unit = HuSpot(0.02762f, 0.06857f, 0.97238f, 0.93143f),
-            eject = HuSpot(0.05755f, 0.21166f, 0.09530f, 0.30537f)
+            eject = HuSpot(0.05755f, 0.20526f, 0.09530f, 0.29326f)
         ),
         HuLayout(
             label = "Size 3 - Car M",
@@ -95,7 +95,7 @@ object HuLayouts {
             knob = HuSpot(0.10221f, 0.46265f, 0.20626f, 0.68956f),
             plate = HuSpot(0.79328f, 0.16797f, 0.93692f, 0.26847f),
             unit = HuSpot(0.02762f, 0.06024f, 0.97238f, 0.93956f),
-            eject = HuSpot(0.05755f, 0.21265f, 0.09530f, 0.29508f)
+            eject = HuSpot(0.05755f, 0.20572f, 0.09530f, 0.28303f)
         ),
         HuLayout(
             label = "Size 4 - Car L",
@@ -117,7 +117,7 @@ object HuLayouts {
             knob = HuSpot(0.10221f, 0.47311f, 0.20626f, 0.68122f),
             plate = HuSpot(0.79328f, 0.16427f, 0.93692f, 0.26593f),
             unit = HuSpot(0.02762f, 0.05525f, 0.97238f, 0.94512f),
-            eject = HuSpot(0.05755f, 0.21344f, 0.09530f, 0.28895f)
+            eject = HuSpot(0.05755f, 0.20617f, 0.09530f, 0.27707f)
         ),
         HuLayout(
             label = "Size 5 - Black surround",
@@ -139,7 +139,7 @@ object HuLayouts {
             knob = HuSpot(0.10221f, 0.41713f, 0.20626f, 0.72928f),
             plate = HuSpot(0.79328f, 0.18508f, 0.93692f, 0.28039f),
             unit = HuSpot(0.02762f, 0.08287f, 0.97238f, 0.91713f),
-            eject = HuSpot(0.05755f, 0.20994f, 0.09530f, 0.32320f)
+            eject = HuSpot(0.05755f, 0.20442f, 0.09530f, 0.31077f)
         ),
         HuLayout(
             label = "Size 6 - Black, controls left",
@@ -161,7 +161,7 @@ object HuLayouts {
             knob = HuSpot(0.79374f, 0.41713f, 0.89779f, 0.72928f),
             plate = HuSpot(0.06308f, 0.18508f, 0.20672f, 0.28039f),
             unit = HuSpot(0.02762f, 0.08287f, 0.97238f, 0.91713f),
-            eject = HuSpot(0.90470f, 0.20994f, 0.94245f, 0.32320f)
+            eject = HuSpot(0.90470f, 0.20442f, 0.94245f, 0.31077f)
         )
     )
 
