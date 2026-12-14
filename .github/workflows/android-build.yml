@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -66,3 +69,17 @@ jobs:
           name: 90sWJOL-v${{ steps.ver.outputs.name }}
           path: dist/*.apk
           if-no-files-found: error
+
+      # The in-app updater reads the latest Release, so every build publishes one.
+      # Re-running the same version just replaces the attached APK.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.ver.outputs.name }}"
+          APK="dist/90sWJOL-v${{ steps.ver.outputs.name }}.apk"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "90s WJOL $TAG" --notes "Build of $TAG" --latest
+          fi

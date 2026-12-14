@@ -1,11 +1,12 @@
-# 90s WJOL - v2.5.0
+# 90s WJOL - v2.6.0
 
 A 90s car-radio simulator. Press a station button, it joins a random song already
 "in progress" (random seek-in), plays to the end, then auto-advances to another
 random song from the same station. No song-skip control - only station presets
 and prev/next station, matching real radio.
 
-**New in v2.5.0:** presets run in dial order (three stations moved: R&B 93.3, Country 100.9, Alt Rock 105.5), press-hold-release on an arrow now scans to the next station (wraps), the faceplate's vinyl surround is near-black, and the app icon was rebuilt.
+**New in v2.6.0:** the Setup update button now updates the app itself - it checks the latest GitHub Release, downloads the APK and opens Android's installer.
+**In v2.5.0:** presets run in dial order (three stations moved: R&B 93.3, Country 100.9, Alt Rock 105.5), press-hold-release on an arrow now scans to the next station (wraps), the faceplate's vinyl surround is near-black, and the app icon was rebuilt.
 **In v2.4.0:** the dial has been renumbered and every station has call
 letters (98.5 WKIX, 102.7 WFLY, 99.1 WXRX, 89.7 WFLN, 95.7 WJAM, 97.9 WFLO),
 with a new call-letter faceplate as the default. **Hold** an arrow instead of
@@ -39,8 +40,10 @@ Pushing to `main` triggers `.github/workflows/android-build.yml` automatically.
 
 1. Go to the repo's **Actions** tab.
 2. Wait for the "Build 90s WJOL APK" run to go green (a few minutes).
-3. Open the run → **Artifacts** → download `90sWJOL-v2.5.0`.
-4. Unzip it - you'll have `90sWJOL-v2.5.0.apk`.
+3. Open the run → **Artifacts** → download `90sWJOL-v2.6.0`, or grab the APK from the repo's **Releases** page.
+4. Unzip it - you'll have `90sWJOL-v2.6.0.apk`.
+
+After that, updates install from inside the app: **SETUP** → **Check for update**.
 
 To trigger a build without pushing: Actions tab → "Build 90s WJOL APK" → **Run workflow**.
 

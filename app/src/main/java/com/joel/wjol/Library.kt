@@ -91,6 +91,9 @@ const val KEY_TREE_URI = "tree_uri"
 const val KEY_YEAR = "year"
 const val KEY_THEME = "theme"
 const val KEY_STATION = "station"
+/** Faceplate size (0-3, see HuLayouts) and whether the preset keys use the Alpine glow. */
+const val KEY_FP_SIZE = "faceplate_size"
+const val KEY_FP_ALPINE = "faceplate_alpine"
 /** Whether the photo faceplate is sitting on its mount, or has been ejected. */
 const val KEY_FACEPLATE_MOUNTED = "faceplate_mounted"
 /** One-time flag: moves an existing install onto the new call-letter default. */

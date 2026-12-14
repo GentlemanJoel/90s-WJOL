@@ -213,6 +213,20 @@ fun WjolRadioApp(
         )
     }
 
+    // Faceplate size (1-4) and preset-key style, remembered between launches.
+    var fpSize by rememberSaveable {
+        mutableStateOf(
+            appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_FP_SIZE, 0).coerceIn(0, HuLayouts.all.lastIndex)
+        )
+    }
+    var fpAlpine by rememberSaveable {
+        mutableStateOf(
+            appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FP_ALPINE, false)
+        )
+    }
+
     // What's playing comes from the shared engine (same source Android Auto uses).
     val stationIndex = engine.stationIndex
     val year = engine.year
@@ -258,6 +272,8 @@ fun WjolRadioApp(
             loading = loading,
             isPoweredOn = isPoweredOn,
             isMounted = faceplateMounted,
+            sizeIndex = fpSize,
+            alpinePresets = fpAlpine,
             onMountedChange = { mounted ->
                 faceplateMounted = mounted
                 appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -388,6 +404,18 @@ fun WjolRadioApp(
             onYearSelected = { y -> engine.changeYear(y) },
             theme = theme,
             onThemeSelected = { t -> theme = t; onThemeChanged(t.name) },
+            fpSize = fpSize,
+            onFpSize = { i ->
+                fpSize = i
+                appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putInt(KEY_FP_SIZE, i).apply()
+            },
+            fpAlpine = fpAlpine,
+            onFpAlpine = { a ->
+                fpAlpine = a
+                appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_FP_ALPINE, a).apply()
+            },
             appVersion = appVersion,
             onDismiss = { showSetup = false },
             bg = bg, panel = panel, text = text, accent = accent, muted = muted
@@ -601,6 +629,10 @@ fun SetupScreen(
     onYearSelected: (String) -> Unit,
     theme: Theme,
     onThemeSelected: (Theme) -> Unit,
+    fpSize: Int,
+    onFpSize: (Int) -> Unit,
+    fpAlpine: Boolean,
+    onFpAlpine: (Boolean) -> Unit,
     appVersion: String,
     onDismiss: () -> Unit,
     bg: Color, panel: Color, text: Color, accent: Color, muted: Color
@@ -754,13 +786,11 @@ fun SetupScreen(
                         .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
                         .clickable {
                             Sfx.click(context)
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(GITHUB_ACTIONS_URL))
-                            )
+                            Updater.onTap(context)
                         }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text("⟳ Check for update", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(Updater.label(), color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
                 Box(
@@ -838,6 +868,67 @@ fun SetupScreen(
                         ) {
                             Text(
                                 t.label,
+                                color = if (selected) accent else text,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    // Faceplate size and preset-key style. Together with the
+                    // glass above they make a numbered faceplate, shown as an
+                    // ID so a combination can be named: F2-S3-PA = glass 2,
+                    // size 3, Alpine presets.
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Faceplate ID  F${Theme.choices.indexOf(theme) + 1}-S${fpSize + 1}-P${if (fpAlpine) "A" else "C"}",
+                        color = muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    HuLayouts.all.forEachIndexed { i, l ->
+                        val selected = i == fpSize
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 9.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF0F172A))
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) accent else Color(0xFF0F172A),
+                                    shape = RoundedCornerShape(6.dp)
+                                )
+                                .clickable { Sfx.click(context); onFpSize(i) }
+                                .padding(vertical = 10.dp, horizontal = 10.dp)
+                        ) {
+                            Text(
+                                l.label,
+                                color = if (selected) accent else text,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    listOf(false to "Presets: Classic", true to "Presets: Alpine glow").forEach { (alpine, label) ->
+                        val selected = fpAlpine == alpine
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 9.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF0F172A))
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) accent else Color(0xFF0F172A),
+                                    shape = RoundedCornerShape(6.dp)
+                                )
+                                .clickable { Sfx.click(context); onFpAlpine(alpine) }
+                                .padding(vertical = 10.dp, horizontal = 10.dp)
+                        ) {
+                            Text(
+                                label,
                                 color = if (selected) accent else text,
                                 fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,

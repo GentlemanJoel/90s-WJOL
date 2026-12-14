@@ -1,9 +1,69 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.5.0** (versionCode 13) in this zip. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.7.0** (versionCode 15) in this zip. (The GitHub repo was still at 2.5.1 when this was built, so this zip also carries every 2.6.0 file - the in-app updater.) RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Car-sized faceplates, dim off-state, eject key, new sounds (2.7.0)
+
+**Faceplate ID.** Setup now names the combination: `F2-S3-PA` = glass 2
+(Faceplate 1/2/3 as before), **size 3**, **Alpine** presets (`PC` = classic).
+Size and preset style are two new rows under the faceplate list; both are
+remembered (`faceplate_size`, `faceplate_alpine`).
+
+| Size | Picture | Notes |
+|---|---|---|
+| 1 Phone fit | 2172x724 (original) | unchanged proportions |
+| 2 Car S | 2172x875 | unit 1.25x taller |
+| 3 Car M | 2172x996 | unit 1.45x taller |
+| 4 Car L | 2172x1086 | 1.60x; a little taller than the Traverse area, so it crops vinyl margin only |
+
+- Car sizes are built by `build_faceplates.py` (in the repo root of this
+  zip's source): the unit body is stretched vertically, but the **volume knob,
+  power ring and eject key keep their round/square shape** - plain metal around
+  them is tiled rather than stretched. Every control position is regenerated
+  into `HuLayouts.kt` (fractions of each picture). Do not hand-edit that file.
+- Each size has three pictures: `headunit_cN_on`, `_off`, `_mount`.
+- **Alpine presets:** with the radio on, all six numbers glow dim green on a
+  faint green backing; the selected one is bright. Classic is unchanged.
+- **Dim green when off:** a baked `headunit_off.webp` (and per size) replaces
+  the old black overlays. Slider, seek arrows, knob ring, power icon and the
+  eject glyph are all brought to the same dim green; it cross-fades in 180 ms.
+- **Eject key** (top left): the slider was shortened and a key with a green
+  eject symbol added above it. It ejects the faceplate. The **90s WJOL plate
+  no longer ejects** and its text is larger and brighter.
+- **Sounds** (synthesized, `synth_sfx.py`): `sfx_latch.wav` plastic double
+  click when the face seats; `sfx_eject.wav` metal release, spring and slide;
+  `sfx_station_blip.wav` replaced by a soft vinyl-style crackle (about 1/5 of
+  the old level). Free-audio sites were not reachable from the build sandbox,
+  so these are generated, not recorded.
+- Scan/preset/power behavior is untouched.
+
+### In-app updater (2.6.0)
+
+The Setup button no longer opens GitHub. It now walks through the update itself:
+**Check for update** -> (**Update to vX.Y.Z**) -> **Downloading N%** -> Android's
+install prompt. States: up to date, no connection, no release published,
+"Allow installs, then tap again" (first time only - Android sends you to its
+"Install unknown apps" page for 90s WJOL).
+
+- `Updater.kt` (new) reads `releases/latest` from the GitHub API anonymously,
+  compares the tag with the installed `versionName` (numeric, dotted), downloads
+  the `.apk` asset to `cache/updates/` and fires an ACTION_VIEW install intent
+  through a `FileProvider`. Runs only when tapped - no background checks.
+- **The repo must be public.** A private repo returns 404 to the anonymous
+  call and the button shows "No release published yet". Joel chose to make it
+  public (option A) rather than carry a token in the app.
+- `android-build.yml` now has `permissions: contents: write` and a final
+  **Publish release** step: tag `v<versionName>`, APK attached, existing
+  release for the same version gets its APK replaced. The artifact upload is
+  kept as before.
+- Manifest: `INTERNET`, `REQUEST_INSTALL_PACKAGES`, a `FileProvider`
+  (`res/xml/update_paths.xml`).
+- Android always asks you to confirm an install; that cannot be skipped.
+- The first release only appears after the 2.6.0 build runs, so the button
+  says "Up to date" on 2.6.0 until a newer version is pushed.
 
 ### Dial order, scan-to-station, darker vinyl, icon rebuild (2.5.0)
 
@@ -285,7 +345,12 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `Artwork.kt` | Car album art - drawn faceplate, or the photo close-up for Head Unit. |
 | `Library.kt` | Stations, years, themes, prefs keys, song and commercial caches. |
 | `AudioEffects.kt` | Static, Lo-Fi, Bass/Treble and commercial-boost DSP + every effect setting. |
-| `Sfx.kt` | One-shot SoundPool wrapper - click, crackle, station blip. |
+| `Updater.kt` | In-app update check, download and install (GitHub Releases). |
+| `Sfx.kt` | One-shot SoundPool wrapper - click, crackle, station blip, latch, eject. |
+| `HuLayouts.kt` | **New (2.7.0), generated.** Faceplate sizes: pictures plus control positions. |
+| `res/drawable-nodpi/headunit_off.webp`, `headunit_c1..c3_*.webp` | **New (2.7.0).** Baked powered-off picture; car-size on/off/mount pictures. |
+| `res/raw/sfx_latch.wav`, `sfx_eject.wav` | **New (2.7.0).** Synthesized. |
+| `tools/build_faceplates.py`, `tools/synth_sfx.py` | **New (2.7.0).** Regenerate the pictures/layout and the sounds. |
 | `res/raw/silence_loop.ogg` | **New.** 10s of silence (5 KB) the hidden station loops under its static. |
 | `res/drawable-nodpi/headunit_on.webp` | The faceplate picture (312 KB). |
 | `res/drawable-nodpi/headunit_edge_*.webp` | Vinyl slices that fill above and below. |
@@ -296,6 +361,8 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `res/raw/sfx_click.wav`, `sfx_crackle.wav`, `sfx_station_blip.wav` | **New.** Synthesized SFX, 1.5-22 KB each. |
 
 ## Swapping in a new faceplate picture
+**Superseded in 2.7.0:** positions now live in the generated `HuLayouts.kt`; regenerate with `tools/build_faceplates.py` (it needs the original 2172x724 on/mount pictures as PNG). The steps below describe the old single-picture setup.
+
 1. Generate it (ComfyUI / Krea 2), keeping the unit in roughly the same place in frame.
 2. Save as WebP quality ~90 to `res/drawable-nodpi/headunit_on.webp`, plus the top and bottom 40-pixel slices as `headunit_edge_top.webp` and `headunit_edge_bottom.webp`.
 3. Update `IMG_W` / `IMG_H` and the measured rectangles in `HeadUnitArt` (`HeadUnit.kt`) to the new picture's pixel coordinates - they are written in source pixels and converted to fractions in one place.
@@ -304,6 +371,10 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the same picture.
 
 ## Open backlog
+0. ~~In-app updater~~ - done in 2.6.0 (needs a public repo).
+0b. ~~Car-mode faceplate~~ - built in 2.7.0 as sizes 2-4. Joel to pick the size that fits the Traverse; sizes can be re-tuned (`build_faceplates.py`, `s` values).
+0c. **Launcher icon crops the logo.** On the home screen the squircle clips the L of "WJOL". Fix: scale the foreground into the adaptive-icon safe zone (about 66%). Impact: Low. Not built yet - waiting for Joel's go-ahead.
+0d. S22 mirroring notes: Screen2Auto/AA Mirror were reinstalled with KingInstaller + Shizuku and now work; touch needs Screen2Auto > Other settings > Alternative touch profile 3 (Honor/Asus). Share "Entire screen", not a single app.
 1. Confirm Android Auto in the Traverse (the build is green and installs; in-car behavior still unconfirmed).
 2. ~~"Check for update" button in Setup~~ - done in 2.3.0.
 3. Confirm YTGrab v2.2 downloads correctly; full 10-year batch.
@@ -321,6 +392,11 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
    pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.7.0 is NOT compiled - the build sandbox has no Android SDK, so unlike earlier versions this was only read through, not type-checked. Expect to look at the first GitHub Actions run. Riskiest bits: `HeadUnit.kt` (oversized picture via `wrapContentSize(unbounded = true)`) and the generated `HuLayouts.kt`.
+- The three new sounds have not been heard on a phone speaker.
+- The car-size pictures show faint seams in the metal beside the knob and power button (tiled plate). Cosmetic.
+- 2.6.0 is compile-checked only. The updater has never talked to GitHub: the first real test is pushing 2.6.0 (creates the release), then pushing anything newer and tapping the button. The release step in the workflow is also untested - if the build goes red on **Publish release**, check that Settings -> Actions -> Workflow permissions allows writes.
+- The repo being public exposes the source, art and this HANDOFF (including the keystore *path and alias*, not the key or passwords, which live in GitHub secrets).
 - 2.5.0 is compile-checked only. The scan logic was simulated (all 14 station/direction pairs stop correctly, wrap included) but not run on a phone. The new seek gesture is a simpler loop than 2.4.0's: it measures press length on release.
 - The icon fix is a best-fit guess: 2.3.0's icon failed to load for an unknown reason on Joel's launcher. If the stock robot still shows after a clean install, the next step is checking `adb logcat` for resource errors.
 - 2.4.0 has not been through a GitHub Actions build or run on a device.
@@ -364,7 +440,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - No song skip anywhere - only station presets and station up/down.
 - Android Auto shows Google's media player; a custom car screen would need the map-surface workaround (Route C) and is not planned. The app's only picture on the car screen is the square now-playing art.
 - Faceplate pictures carry no real manufacturer name, logo or wordmark.
-- Photo themes share one picture and differ only in what the glass shows (`GlassStyle` in `HeadUnit.kt`). Adding a third variant is a line in that function plus an enum entry. Both read 90s WJOL on the plate, because double-tapping it is the eject gesture.
+- Photo themes share one picture and differ only in what the glass shows (`GlassStyle` in `HeadUnit.kt`). Adding a third variant is a line in that function plus an enum entry. The plate reads 90s WJOL; eject is the key at the top left (2.7.0).
 - Effect order in the audio chain is Static -> Lo-Fi -> Tone. Tone last, so the bass trim shapes the hiss and the crush too.
 - Ads are made louder in two places: songs held below full scale, plus a
   soft-knee boost stage on the ad itself. Neither alone could make a 6 dB gap
@@ -376,6 +452,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - Dial numbers and call letters are cosmetic. `folder` is the only field that
   touches disk, so the dial can be renumbered freely.
 - The Android Auto tiles are static PNGs. Any change to a station's number or genre means redrawing `station_tile_N.png`.
+- Updates ship as GitHub Releases (`v<versionName>`) so the app can find them; the repo is public on purpose.
 - Media IDs: `root`, `stations`, `years`, `station:<0-5>[@year]`, `year:<1990-1999>`, `setup`.
 - Debug build (`assembleDebug`) signed with the shared keystore via secrets `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keystore lives at `C:\Users\Joel\.androidkeys\shared-release.jks`, alias `shared`.
 - Sideloaded, so Android Auto needs **Developer settings → Unknown sources** on the phone.
