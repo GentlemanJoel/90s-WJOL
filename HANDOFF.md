@@ -383,8 +383,8 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 
 ## Open backlog
 0. ~~In-app updater~~ - done in 2.6.0 (needs a public repo).
-0b. ~~Car-mode faceplate~~ - built in 2.7.0 as sizes 2-4. Joel to pick the size that fits the Traverse; sizes can be re-tuned (`build_faceplates.py`, `s` values).
-0c. **Launcher icon crops the logo.** On the home screen the squircle clips the L of "WJOL". Fix: scale the foreground into the adaptive-icon safe zone (about 66%). Impact: Low. Not built yet - waiting for Joel's go-ahead.
+0b. ~~Car-mode faceplate~~ - sizes 2-4 judged too chunky; Joel prefers size 1 geometry. 2.8.0 adds sizes 5 (black surround) and 6 (flipped); sizes can be re-tuned (`build_faceplates.py`, `s` values).
+0c. ~~Launcher icon crops the logo~~ - fixed in 2.8.0 (foreground scaled into the safe zone). Joel to confirm on the S22 home screen.
 0d. S22 mirroring notes: Screen2Auto/AA Mirror were reinstalled with KingInstaller + Shizuku and now work; touch needs Screen2Auto > Other settings > Alternative touch profile 3 (Honor/Asus). Share "Entire screen", not a single app.
 1. Confirm Android Auto in the Traverse (the build is green and installs; in-car behavior still unconfirmed).
 2. ~~"Check for update" button in Setup~~ - done in 2.3.0.
