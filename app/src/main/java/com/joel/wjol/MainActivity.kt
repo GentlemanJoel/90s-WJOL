@@ -223,7 +223,7 @@ fun WjolRadioApp(
     var fpAlpine by rememberSaveable {
         mutableStateOf(
             appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getBoolean(KEY_FP_ALPINE, false)
+                .getBoolean(KEY_FP_ALPINE, true)
         )
     }
 

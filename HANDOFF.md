@@ -1,9 +1,20 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.7.0** (versionCode 15) in this zip. (The GitHub repo was still at 2.5.1 when this was built, so this zip also carries every 2.6.0 file - the in-app updater.) RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.8.0** (versionCode 16). 2.7.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Black surround, flip, preset colors, hold-to-scan, icon fit (2.8.0)
+
+- **Size 5 - Black surround** (size 1 geometry on glossy black, no vinyl strips) and **Size 6 - Black, controls left** (mirrored; seek arrows and eject glyph re-flipped so they read correctly; all text is drawn by the app so nothing is backwards; presets still read 1-2-3 / 4-5-6 left to right). `LAYOUT.black = true` makes the root background pure black.
+- **Presets:** selected = solid bright green (power-icon green) with dark digits; unselected = dim green backing with light high-contrast digits. **Alpine is now the default** (a saved choice is kept).
+- **Slider** under the eject key is smaller with a clear gap (baked into all pictures).
+- **Seek/scan:** the scan starts as soon as the hold passes 350 ms, finger still down. Quick tap still steps one station.
+- **App icon:** adaptive-icon foreground resized so the whole badge sits inside Android's safe zone (was cropped).
+- `tools/gen_layouts.py` regenerates `HuLayouts.kt` from `layout.json`; `tools/build_faceplates.py` builds the pictures.
+- NOT compile-checked locally (no Android SDK); verified by the GitHub build.
+- S22 is offline: updates arrive by Quick Share (Everyone mode) or adb. Screen2Auto touch needs Alternative touch profile 3 (Honor/Asus).
 
 ### Car-sized faceplates, dim off-state, eject key, new sounds (2.7.0)
 

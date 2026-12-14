@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,13 +77,14 @@ private fun glassStyleFor(theme: Theme): GlassStyle = when (theme) {
         GlassStyle(showYear = true, showTrack = true, useCallLetters = false)
 }
 
-/** How long an arrow has to be held before releasing it counts as a seek instead of a tap. */
+/** How long an arrow has to be held before the scan starts (shorter is a tap). */
 private const val SEEK_HOLD_MS = 350L
 
 /**
- * Tap steps one station. Press, hold for a moment and release, and the dial
+ * Tap steps one station. Press and keep holding and, after a moment, the dial
  * scans on its own to the next station in that direction (wrapping at the
- * ends of the band). A press while it is scanning stops it.
+ * ends of the band) without waiting for release. A press while it is scanning
+ * stops it.
  */
 private fun Modifier.seekButton(
     engine: RadioEngine,
@@ -98,18 +100,23 @@ private fun Modifier.seekButton(
                 waitForUpOrCancellation()
                 continue
             }
-            val up = waitForUpOrCancellation()
-            // A null here means the gesture was cancelled rather than released,
-            // which should not count as a press.
-            if (up != null) {
-                val heldMs = up.uptimeMillis - down.uptimeMillis
-                if (heldMs >= SEEK_HOLD_MS) {
-                    // Held for a moment, then released: seek to the next station.
-                    Sfx.click(context)
-                    engine.startScan(direction)
-                } else {
+            // Hold long enough and the scan starts right away, finger still
+            // down. Let go sooner and it is a tap that steps one station.
+            // true = released early, false = cancelled, null = still held.
+            val released = withTimeoutOrNull(SEEK_HOLD_MS) {
+                waitForUpOrCancellation() != null
+            }
+            when (released) {
+                true -> {
                     Sfx.click(context)
                     engine.stepStation(direction)
+                }
+                false -> Unit
+                null -> {
+                    Sfx.click(context)
+                    engine.startScan(direction)
+                    // Swallow the lift so it does not also count as a press.
+                    waitForUpOrCancellation()
                 }
             }
         }
@@ -185,7 +192,7 @@ fun HeadUnitFaceplate(
         modifier = Modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(Color(0xFF15171A))
+            .background(if (layout.black) Color.Black else Color(0xFF15171A))
     ) {
         // Fit to width: the picture keeps its shape. The taller car sizes can
         // be a little taller than the screen; they are centred, and what gets
@@ -195,7 +202,7 @@ fun HeadUnitFaceplate(
         val top: Dp = (maxHeight - drawnH) / 2
 
         // Stretched vinyl above and below, then the picture itself over the seams.
-        if (top > 0.dp) {
+        if (top > 0.dp && !layout.black) {
             VinylEdge(Modifier.fillMaxWidth().size(maxWidth, top + 2.dp), topEdge = true)
             VinylEdge(
                 Modifier
@@ -358,9 +365,9 @@ fun HeadUnitFaceplate(
                     .clip(RoundedCornerShape(drawnH * 0.022f))
                     .background(
                         when {
-                            selected && alpinePresets -> Color(0xFF46FF78).copy(alpha = 0.42f)
-                            selected -> Color(0xFF46FF78).copy(alpha = 0.32f)
-                            backlit -> Color(0xFF2FB955).copy(alpha = 0.09f)
+                            // Selected: solid bright green, same as the power icon.
+                            selected -> Color(0xFF2BFF4F).copy(alpha = 0.88f)
+                            backlit -> Color(0xFF1F7A38).copy(alpha = 0.45f)
                             else -> Color.Transparent
                         }
                     )
@@ -373,9 +380,9 @@ fun HeadUnitFaceplate(
                 Text(
                     text = (i + 1).toString(),
                     color = when {
-                        selected -> LCD_BRIGHT
-                        backlit -> Color(0xFF2E9A4B)
-                        else -> Color(0xFF9BA5A5)
+                        selected -> Color(0xFF04210C)
+                        backlit -> Color(0xFFD2FFDC)
+                        else -> Color(0xFFC3CCCC)
                     },
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,

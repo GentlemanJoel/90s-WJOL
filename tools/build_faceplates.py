@@ -26,13 +26,13 @@ col = on[:, X0:X1].copy()
 newcol = col.copy()
 segA = col[140:156]
 band = col[480:493]                                   # plain dark recess
-filler = cv2.resize(band, (X1 - X0, 90), interpolation=cv2.INTER_LINEAR)
+filler = cv2.resize(band, (X1 - X0, 144), interpolation=cv2.INTER_LINEAR)
 assembly = col[190:478]
-assembly_new = cv2.resize(assembly, (X1 - X0, 232), interpolation=cv2.INTER_AREA)
+assembly_new = cv2.resize(assembly, (X1 - X0, 178), interpolation=cv2.INTER_AREA)
 segD = col[478:505]
 newcol[140:156] = segA
-newcol[156:246] = filler
-newcol[246:478] = assembly_new
+newcol[156:300] = filler
+newcol[300:478] = assembly_new
 newcol[478:505] = segD
 on[:, X0:X1] = newcol
 
@@ -97,6 +97,33 @@ def save_webp(arr, name, q=84):
 
 save_webp(on, 'headunit_on.webp', 86)
 save_webp(off, 'headunit_off.webp', 82)
+
+
+# ---------------------------------------------------------------- black surround, flipped
+def blackify(arr, box, radius=36, feather=10):
+    m = Image.new('L', (arr.shape[1], arr.shape[0]), 0)
+    ImageDraw.Draw(m).rounded_rectangle(box, radius=radius, fill=255)
+    m = np.array(m.filter(ImageFilter.GaussianBlur(feather))).astype(np.float32)[..., None] / 255
+    return arr * m
+
+SEEK_BTNS = [(1647, 270, 1880, 382), (1647, 402, 1880, 514)]
+def flip_keep_arrows(arr):
+    f = arr[:, ::-1].copy()
+    for (x0, y0, x1, y1) in SEEK_BTNS:
+        a, b = W0 - x1, W0 - x0
+        f[y0:y1, a:b] = f[y0:y1, a:b][:, ::-1]      # arrows must still point the right way
+    return f
+
+k_on = blackify(on, (34, 58, 2138, 668))
+k_off = blackify(off, (34, 58, 2138, 668))
+k_mount = blackify(mount, (30, 56, 2142, 660))
+save_webp(k_on, 'headunit_k_on.webp', 86)
+save_webp(k_off, 'headunit_k_off.webp', 82)
+save_webp(k_mount, 'headunit_k_mount.webp', 82)
+save_webp(flip_keep_arrows(k_on), 'headunit_kf_on.webp', 86)
+save_webp(flip_keep_arrows(k_off), 'headunit_kf_off.webp', 82)
+save_webp(k_mount[:, ::-1], 'headunit_kf_mount.webp', 82)
+Image.fromarray(np.clip(flip_keep_arrows(k_on), 0, 255).astype(np.uint8)).save('/tmp/claude-0/work/preview_kf_on.png')
 
 # ---------------------------------------------------------------- car variants
 def U(y, s):
@@ -205,6 +232,21 @@ def spots_for(s, h):
     return d
 
 layouts['classic'] = spots_for(1.0, H0)
+layouts['k'] = spots_for(1.0, H0)
+def mirrored(d):
+    m = {'w': d['w'], 'h': d['h']}
+    for name, v in d.items():
+        if name in ('w', 'h'):
+            continue
+        l, t, r, b = v
+        m[name] = [round(d['w'] - r, 1), t, round(d['w'] - l, 1), b]
+    # keep the numbering 1-2-3 / 4-5-6 reading left to right after the flip
+    top = [m['preset2'], m['preset1'], m['preset0']]
+    bot = [m['preset5'], m['preset4'], m['preset3']]
+    for i, v in enumerate(top + bot):
+        m[f'preset{i}'] = v
+    return m
+layouts['kf'] = mirrored(layouts['k'])
 for tag, s in (('c1', 1.25), ('c2', 1.45), ('c3', 1.60)):
     on_w, h = warp(on, s)
     off_w, _ = warp(off, s)
