@@ -44,6 +44,40 @@ object FpModels {
                 FpLever("BASS", FpRect(1710.0f, 140.0f, 1774.0f, 360.0f), FpRect(1733.0f, 148.0f, 1751.0f, 352.0f), 48.0f, 30.0f)
             ),
             cassette = FpCassette(FpRect(396.0f, 282.0f, 742.0f, 396.0f), FpReel(484.0f, 339.0f, 44.0f), FpReel(654.0f, 339.0f, 44.0f), 24.0f, 26.0f, 56.0f)
+        ),
+        FpModel(
+            id = "zentrix", brand = "ZENTRIX", model = "ZX-6000",
+            blurb = "Silver tuner - pixel graphic display, spectrum",
+            imgW = 2172.0f, imgH = 724.0f,
+            base = R.drawable.fpm_zentrix_base, lit = R.drawable.fpm_zentrix_lit, glass = R.drawable.fpm_zentrix_glass,
+            thumb = R.drawable.fpm_zentrix_thumb, mount = R.drawable.headunit_k_mount,
+            unit = FpRect(60.0f, 60.0f, 2112.0f, 664.0f),
+            tintIndex = 4,
+            disp = FpDisp("GFX", FpRect(270.0f, 150.0f, 1370.0f, 458.0f)),
+            ctls = listOf(
+                FpCtl("EJECT", FpRect(100.0f, 220.0f, 200.0f, 304.0f), false, null),
+                FpCtl("P1", FpRect(279.0f, 502.0f, 444.0f, 566.0f), false, null),
+                FpCtl("P2", FpRect(462.0f, 502.0f, 627.0f, 566.0f), false, null),
+                FpCtl("P3", FpRect(645.0f, 502.0f, 810.0f, 566.0f), false, null),
+                FpCtl("P4", FpRect(828.0f, 502.0f, 993.0f, 566.0f), false, null),
+                FpCtl("P5", FpRect(1011.0f, 502.0f, 1176.0f, 566.0f), false, null),
+                FpCtl("P6", FpRect(1194.0f, 502.0f, 1359.0f, 566.0f), false, null),
+                FpCtl("BAND", FpRect(279.0f, 589.0f, 444.0f, 635.0f), false, FpLed(425.5f, 597.7f, 6.0f)),
+                FpCtl("LOUD", FpRect(462.0f, 589.0f, 627.0f, 635.0f), false, FpLed(608.5f, 597.7f, 6.0f)),
+                FpCtl("EQ", FpRect(645.0f, 589.0f, 810.0f, 635.0f), false, FpLed(791.5f, 597.7f, 6.0f)),
+                FpCtl("DISP", FpRect(828.0f, 589.0f, 993.0f, 635.0f), false, FpLed(974.5f, 597.7f, 6.0f)),
+                FpCtl("MUTE", FpRect(1011.0f, 589.0f, 1176.0f, 635.0f), false, FpLed(1157.5f, 597.7f, 6.0f)),
+                FpCtl("ILLUM", FpRect(1194.0f, 589.0f, 1359.0f, 635.0f), false, FpLed(1340.5f, 597.7f, 6.0f)),
+                FpCtl("PWR", FpRect(1476.0f, 165.0f, 1588.0f, 227.0f), false, FpLed(1574.0f, 175.7f, 6.0f)),
+                FpCtl("PSCAN", FpRect(1476.0f, 251.0f, 1588.0f, 313.0f), false, FpLed(1574.0f, 261.7f, 6.0f)),
+                FpCtl("NR", FpRect(1476.0f, 337.0f, 1588.0f, 399.0f), false, FpLed(1574.0f, 347.7f, 6.0f)),
+                FpCtl("MONO", FpRect(1476.0f, 423.0f, 1588.0f, 485.0f), false, FpLed(1574.0f, 433.7f, 6.0f)),
+                FpCtl("SETUP", FpRect(1675.0f, 171.0f, 1925.0f, 421.0f), true, null),
+                FpCtl("SEEK_DN", FpRect(1643.0f, 521.0f, 1781.0f, 591.0f), false, null),
+                FpCtl("SEEK_UP", FpRect(1819.0f, 521.0f, 1957.0f, 591.0f), false, null)
+            ),
+            levers = listOf(),
+            cassette = null
         )
     )
 

@@ -1,0 +1,299 @@
+package com.joel.wjol
+
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import kotlin.math.sqrt
+
+// ---------------------------------------------------------------------------
+// The glass of each model faceplate. ModelFaceplate hands every kind of display
+// the same [DispCtx]; what each one does with it is its own business.
+//
+//   SEG7  red/orange LED digits + dot-matrix line (KORVAN)
+//   GFX   pixel graphic display: big dot digits, a sunset scene with a spectrum (ZENTRIX)
+//
+// Every position is written for a reference size and scaled to the glass.
+// ---------------------------------------------------------------------------
+
+/** Everything a display might show, gathered once per frame. */
+internal class DispCtx(
+    val tint: Color,
+    val freq: String,
+    val call: String,
+    val genre: String,
+    val year: String,
+    val mode: Int,
+    val clock: String,
+    val rowText: String?,
+    val marquee: Float,
+    val mono: Boolean,
+    val loud: Boolean,
+    val nr: Boolean,
+    val eq: Int,
+    val bars: FloatArray,
+    val peaks: FloatArray
+)
+
+internal fun DrawScope.drawDisplay(d: FpDisp, c: DispCtx) {
+    when (d.kind) {
+        "SEG7" -> drawSeg7Display(d.rect, c)
+        "GFX" -> drawGfxDisplay(d.rect, c)
+        else -> Unit
+    }
+}
+
+/** Frequency / clock text as dot columns, with '.' and ':' squeezed to a narrow cell. */
+internal fun bigDigitColumns(text: String): IntArray {
+    val out = ArrayList<Int>()
+    for (ch in text) {
+        val g = DotFont.columns(ch.toString())
+        if (ch == '.' || ch == ':') {
+            out.add(g[1]); out.add(g[2]); out.add(0)
+        } else {
+            for (v in g) out.add(v)
+        }
+    }
+    return out.toIntArray()
+}
+
+private fun sideTextFor(c: DispCtx): String = when {
+    c.mode == 3 -> "TIME"
+    c.mode == 1 -> if (c.genre.length <= 10) c.genre else c.call
+    else -> c.call
+}
+
+/** Draws the row-3 text: still when it fits, scrolling when it does not. */
+private fun DrawScope.messageRow(
+    text: String, x: Float, y: Float, pitch: Float, vis: Int, marquee: Float, tint: Color, ghost: Color?
+) {
+    val cols = DotFont.columns(text)
+    if (cols.size <= vis) {
+        dotRow(cols, 0, vis, false, x, y, pitch, tint, ghost)
+    } else {
+        val tape = IntArray(cols.size + 2 * DotFont.PITCH_COLS)
+        System.arraycopy(cols, 0, tape, 0, cols.size)
+        val first = marquee.toInt().mod(tape.size)
+        dotRow(tape, first, vis, true, x, y, pitch, tint, ghost)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SEG7: tags along the top, big digits with the call letters beside them, and a
+// dot-matrix line underneath.
+// ---------------------------------------------------------------------------
+internal fun DrawScope.drawSeg7Display(r: FpRect, c: DispCtx) {
+    val tint = c.tint
+    val dh = r.h
+    val dw = r.w
+    val pad = dh * 0.075f
+    val ghost = tint.copy(alpha = 0.07f)
+    val dimTag = tint.copy(alpha = 0.14f)
+
+    // ---- Row 1: status tags, year on the right ----
+    val tagPitch = dh * 0.0150f
+    val tagY = r.t + dh * 0.070f
+    var tx = r.l + pad
+    val tags = listOf(
+        "FM" to true,
+        (if (c.mono) "MONO" else "ST") to true,
+        "LOUD" to c.loud,
+        "NR" to c.nr,
+        "EQ" to (c.eq != 0)
+    )
+    for ((label, lit) in tags) {
+        dotLabel(label, tx, tagY, tagPitch, if (lit) tint else dimTag)
+        tx += (label.length * DotFont.PITCH_COLS + 3) * tagPitch
+    }
+    val yearW = c.year.length * DotFont.PITCH_COLS * tagPitch
+    dotLabel(c.year, r.r - pad - yearW, tagY, tagPitch, tint.copy(alpha = 0.75f))
+
+    // ---- Row 2: digits, with the call letters (or genre, or "TIME") beside them ----
+    val cellH = dh * 0.43f
+    val cellW = cellH * 0.52f
+    val thick = cellH * 0.125f
+    val gap = thick * 1.45f
+    val lean = 0.14f
+    val digitsX = r.l + pad + dh * 0.02f
+    val digitsY = r.t + dh * 0.215f
+    if (c.mode == 3) {
+        val digits = c.clock.replace(":", "")
+        seg7Text(digits, 4, digitsX, digitsY, cellW, cellH, thick, gap, lean, tint, ghost, true)
+        seg7Colon(digitsX + 2 * (cellW + gap) - gap * 0.5f, digitsY, cellH, thick, lean, tint, true)
+    } else {
+        seg7Text(c.freq, 4, digitsX, digitsY, cellW, cellH, thick, gap, lean, tint, ghost, true)
+        dotLabel(
+            "MHZ", digitsX + 4 * (cellW + gap) + gap * 0.2f,
+            digitsY + cellH - 7f * tagPitch, tagPitch, tint.copy(alpha = 0.75f)
+        )
+    }
+
+    val sideText = sideTextFor(c)
+    val sideX0 = r.l + dw * 0.695f
+    val sideW = r.r - pad - sideX0
+    val sideCols = DotFont.columns(sideText)
+    val sidePitch = minOf(dh * 0.027f, sideW / (sideText.length.coerceAtLeast(1) * DotFont.PITCH_COLS))
+    val sideY = digitsY + (cellH - 7f * sidePitch) / 2f
+    val sideX = r.r - pad - sideCols.size * sidePitch + sidePitch
+    dotRow(sideCols, 0, sideCols.size, false, sideX, sideY, sidePitch, tint, ghost)
+
+    // ---- Row 3: messages, and the scrolling song in the full mode ----
+    val rowPitch = dh * 0.028f
+    val vis = ((dw - 2f * pad) / rowPitch).toInt()
+    messageRow(c.rowText ?: "", r.l + pad, r.t + dh * 0.725f, rowPitch, vis, c.marquee, tint, ghost)
+}
+
+// ---------------------------------------------------------------------------
+// GFX: a low-resolution pixel display. Left: tags, big dot digits, call letters,
+// a message line. Right: a retro sunset scene with the spectrum analyzer in
+// front of it, seen through a pixel grid. Reference size 1100 x 308.
+// ---------------------------------------------------------------------------
+private val sceneLinePts = ArrayList<Offset>()
+
+internal fun DrawScope.drawGfxDisplay(r: FpRect, c: DispCtx) {
+    val u = r.w / 1100f
+    val tint = c.tint
+    val ghost = tint.copy(alpha = 0.06f)
+    val dimTag = tint.copy(alpha = 0.14f)
+    translate(r.l, r.t) {
+        scale(u, u, Offset.Zero) {
+            // ---- tags + year ----
+            val tagP = 6f
+            var tx = 20f
+            val tags = listOf(
+                "FM1" to true,
+                (if (c.mono) "MONO" else "ST") to true,
+                "LOUD" to c.loud,
+                "NR" to c.nr,
+                "EQ" to (c.eq != 0)
+            )
+            for ((label, lit) in tags) {
+                dotLabel(label, tx, 14f, tagP, if (lit) tint else dimTag)
+                tx += (label.length * DotFont.PITCH_COLS + 3) * tagP
+            }
+            val yearW = c.year.length * DotFont.PITCH_COLS * tagP
+            dotLabel(c.year, 785f - yearW, 14f, tagP, tint.copy(alpha = 0.75f))
+
+            // ---- big digits ----
+            val big = bigDigitColumns(if (c.mode == 3) c.clock else c.freq)
+            val bigP = 19.5f
+            // right-aligned in a 27-column field, the width of "100.9", so MHZ never moves
+            val bigX = 20f + (27 - big.size).coerceAtLeast(0) * bigP
+            dotRow(big, 0, big.size, false, bigX, 76f, bigP, tint, null)
+            if (c.mode != 3) dotLabel("MHZ", 24f + 27 * bigP, 76f + 7f * bigP - 7f * 5f, 5f, tint.copy(alpha = 0.75f))
+
+            // ---- call letters / genre, right-aligned under the year ----
+            val side = sideTextFor(c)
+            val sideCols = DotFont.columns(side)
+            val sidePitch = minOf(7.5f, 175f / (side.length.coerceAtLeast(1) * DotFont.PITCH_COLS))
+            val sideY = 76f + (7f * bigP - 7f * sidePitch) / 2f - 14f
+            dotRow(sideCols, 0, sideCols.size, false, 785f - sideCols.size * sidePitch + sidePitch, sideY, sidePitch, tint, ghost)
+
+            // ---- message line ----
+            messageRow(c.rowText ?: "", 20f, 236f, 8f, 90, c.marquee, tint, ghost)
+
+            // ---- the scene ----
+            drawGfxScene(800f, 12f, 280f, 284f, c)
+        }
+    }
+}
+
+private fun DrawScope.drawGfxScene(x: Float, y: Float, w: Float, h: Float, c: DispCtx) {
+    val tint = c.tint
+    val horizon = y + h * 0.56f
+    // sky: four bands, brighter toward the horizon
+    val bandH = (horizon - y) / 4f
+    val bandA = floatArrayOf(0.07f, 0.13f, 0.21f, 0.30f)
+    for (i in 0 until 4) {
+        drawRect(tint.copy(alpha = bandA[i]), Offset(x, y + i * bandH), Size(w, bandH + 0.5f))
+    }
+    // sun: a disc sitting on the horizon; its lower half is cut into strips whose gaps widen downward
+    val sunR = h * 0.21f
+    val sunX = x + w * 0.70f
+    val sunY = horizon - sunR * 0.95f
+    val strips = 14
+    val d = 2f * sunR / strips
+    for (k in 0 until strips) {
+        val top = sunY - sunR + k * d
+        val cut = if (k < 6) 0f else d * (k - 5) / 9f
+        val bottom = top + d - cut
+        if (bottom <= top || top >= horizon) continue
+        val mid = (top + bottom) / 2f - sunY
+        val half = sqrt((sunR * sunR - mid * mid).coerceAtLeast(0f))
+        if (half > 0f) {
+            drawRect(tint.copy(alpha = 0.70f), Offset(sunX - half, top), Size(half * 2f, minOf(bottom, horizon) - top))
+        }
+    }
+    // mountains
+    val mt = Path()
+    mt.moveTo(x, horizon)
+    mt.lineTo(x, horizon - h * 0.12f)
+    mt.lineTo(x + w * 0.14f, horizon - h * 0.21f)
+    mt.lineTo(x + w * 0.26f, horizon - h * 0.10f)
+    mt.lineTo(x + w * 0.40f, horizon - h * 0.27f)
+    mt.lineTo(x + w * 0.52f, horizon - h * 0.12f)
+    mt.lineTo(x + w * 0.70f, horizon - h * 0.07f)
+    mt.lineTo(x + w * 0.86f, horizon - h * 0.19f)
+    mt.lineTo(x + w, horizon - h * 0.11f)
+    mt.lineTo(x + w, horizon)
+    mt.close()
+    drawPath(mt, Color(0xFF02040A))
+    drawPath(mt, tint.copy(alpha = 0.10f))
+    // ground
+    drawRect(Color(0xFF02040A), Offset(x, horizon), Size(w, y + h - horizon))
+    sceneLinePts.clear()
+    var gy = horizon + 7f
+    var step = 5f
+    while (gy < y + h) {
+        sceneLinePts.add(Offset(x, gy)); sceneLinePts.add(Offset(x + w, gy))
+        gy += step
+        step *= 1.35f
+    }
+    for (k in -6..6) {
+        sceneLinePts.add(Offset(x + w / 2f + k * 14f, horizon))
+        sceneLinePts.add(Offset(x + w / 2f + k * 62f, y + h))
+    }
+    drawPoints(sceneLinePts, PointMode.Lines, tint.copy(alpha = 0.22f), strokeWidth = 1.2f)
+
+    // spectrum: 12 segmented bars standing on the bottom edge
+    val barW = 18f
+    val gapX = (w - 12f * barW) / 11f
+    val segH = 8f
+    val segGap = 3.5f
+    val maxSeg = 13
+    for (i in 0 until 12) {
+        val bx = x + i * (barW + gapX)
+        val lit = (c.bars[i] * maxSeg).toInt().coerceIn(0, maxSeg)
+        for (s in 0 until lit) {
+            val top = y + h - (s + 1) * (segH + segGap)
+            val a = 0.55f + 0.45f * s / maxSeg
+            drawRect(tint.copy(alpha = a), Offset(bx, top), Size(barW, segH))
+        }
+        val pk = (c.peaks[i] * maxSeg).toInt().coerceIn(0, maxSeg - 1)
+        if (pk >= lit && pk > 0) {
+            drawRect(Color.White.copy(alpha = 0.9f), Offset(bx, y + h - (pk + 1) * (segH + segGap)), Size(barW, segH * 0.6f))
+        }
+    }
+
+    // pixel grid over the whole scene
+    sceneLinePts.clear()
+    var gx = x
+    while (gx <= x + w) {
+        sceneLinePts.add(Offset(gx, y)); sceneLinePts.add(Offset(gx, y + h))
+        gx += 5f
+    }
+    var gyy = y
+    while (gyy <= y + h) {
+        sceneLinePts.add(Offset(x, gyy)); sceneLinePts.add(Offset(x + w, gyy))
+        gyy += 5f
+    }
+    drawPoints(sceneLinePts, PointMode.Lines, Color.Black.copy(alpha = 0.30f), strokeWidth = 1.1f)
+    drawRoundRect(tint.copy(alpha = 0.35f), Offset(x, y), Size(w, h), CornerRadius(3f), style = Stroke(width = 1.5f))
+}

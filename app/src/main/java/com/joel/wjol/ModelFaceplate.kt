@@ -78,6 +78,27 @@ internal class FpAnim {
     var reelR = 0f
     var marquee = 0f
 
+    /** Spectrum bars (0..1) and their falling peak markers. */
+    val bars = FloatArray(FaceFx.SPECTRUM_BANDS)
+    val peaks = FloatArray(FaceFx.SPECTRUM_BANDS)
+    private val hold = IntArray(FaceFx.SPECTRUM_BANDS)
+
+    /** Bars jump up with the audio and fall back slowly; peaks hang a moment, then drop. */
+    fun stepBars(live: Boolean) {
+        for (i in bars.indices) {
+            val v = if (live) FaceFx.spectrum[i] else 0f
+            bars[i] = if (v > bars[i]) bars[i] + (v - bars[i]) * 0.7f else maxOf(bars[i] - 0.05f, v)
+            if (bars[i] >= peaks[i]) {
+                peaks[i] = bars[i]
+                hold[i] = 14
+            } else if (hold[i] > 0) {
+                hold[i]--
+            } else {
+                peaks[i] = maxOf(peaks[i] - 0.025f, bars[i])
+            }
+        }
+    }
+
     fun step(dt: Float, speedMul: Float, rev: Boolean, p: Float, cas: FpCassette?) {
         marquee += dt * 14f
         if (cas != null) {
@@ -207,8 +228,14 @@ fun ModelFaceplate(
     // ---- Animation clock ----
     val anim = remember { FpAnim() }
     val tick = remember { mutableLongStateOf(0L) }
+    val hasSpectrum = model.disp.kind == "GFX" || model.disp.kind == "SPEC"
     val needsTick = isPoweredOn && isMounted && !setupOpen &&
-        (model.cassette != null || dispMode == 2 || !hasFolder)
+        (model.cassette != null || hasSpectrum || dispMode == 2 || !hasFolder)
+    // The audio chain only does the spectrum sums while a display is showing it.
+    DisposableEffect(hasSpectrum && needsTick) {
+        FaceFx.spectrumWanted = hasSpectrum && needsTick
+        onDispose { FaceFx.spectrumWanted = false }
+    }
     val speedMul by rememberUpdatedState(if (scanning) 6f else 1f)
     val reverseNow by rememberUpdatedState(reverse)
     LaunchedEffect(needsTick) {
@@ -223,6 +250,7 @@ fun ModelFaceplate(
             val dt = ((now - last) / 1000f).coerceAtMost(0.25f)
             last = now
             anim.step(dt, speedMul, reverseNow, tapeProgress(reverseNow), model.cassette)
+            if (hasSpectrum) anim.stepBars(!engine.muted)
             tick.longValue = now
         }
     }
@@ -413,18 +441,21 @@ fun ModelFaceplate(
                                 dispMode == 2 -> statusText
                                 else -> null
                             }
-                            drawSeg7Display(
-                                disp = model.disp,
-                                tint = tint,
-                                freq = if (seeking) engine.scanFreqText else station.freq,
-                                call = if (seeking) "SEEK" else station.call,
-                                genre = if (seeking) "SEEK" else station.name.uppercase(),
-                                year = year,
-                                mode = dispMode,
-                                clock = clockText,
-                                rowText = rowText,
-                                marquee = anim.marquee,
-                                mono = mono, loud = loud, nr = nr, eq = eq
+                            drawDisplay(
+                                model.disp,
+                                DispCtx(
+                                    tint = tint,
+                                    freq = if (seeking) engine.scanFreqText else station.freq,
+                                    call = if (seeking) "SEEK" else station.call,
+                                    genre = if (seeking) "SEEK" else station.name.uppercase(),
+                                    year = year,
+                                    mode = dispMode,
+                                    clock = clockText,
+                                    rowText = rowText,
+                                    marquee = anim.marquee,
+                                    mono = mono, loud = loud, nr = nr, eq = eq,
+                                    bars = anim.bars, peaks = anim.peaks
+                                )
                             )
                         }
 
@@ -571,93 +602,5 @@ fun ModelFaceplate(
                     }
             )
         }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The 7-segment display: tags along the top, big digits with the call letters
-// beside them, and a dot-matrix line underneath. Every position is a fraction
-// of the glass, so it fits whatever size a model gives it.
-// ---------------------------------------------------------------------------
-private fun DrawScope.drawSeg7Display(
-    disp: FpDisp, tint: Color,
-    freq: String, call: String, genre: String, year: String,
-    mode: Int, clock: String, rowText: String?, marquee: Float,
-    mono: Boolean, loud: Boolean, nr: Boolean, eq: Int
-) {
-    val r = disp.rect
-    val dh = r.h
-    val dw = r.w
-    val pad = dh * 0.075f
-    val ghost = tint.copy(alpha = 0.07f)
-    val dimTag = tint.copy(alpha = 0.14f)
-
-    // ---- Row 1: status tags, year on the right ----
-    val tagPitch = dh * 0.0150f
-    val tagY = r.t + dh * 0.070f
-    var tx = r.l + pad
-    val tags = listOf(
-        "FM" to true,
-        (if (mono) "MONO" else "ST") to true,
-        "LOUD" to loud,
-        "NR" to nr,
-        "EQ" to (eq != 0)
-    )
-    for ((label, lit) in tags) {
-        dotLabel(label, tx, tagY, tagPitch, if (lit) tint else dimTag)
-        tx += (label.length * DotFont.PITCH_COLS + 3) * tagPitch
-    }
-    val yearW = year.length * DotFont.PITCH_COLS * tagPitch
-    dotLabel(year, r.r - pad - yearW, tagY, tagPitch, tint.copy(alpha = 0.75f))
-
-    // ---- Row 2: digits, with the call letters (or genre, or "TIME") beside them ----
-    val cellH = dh * 0.43f
-    val cellW = cellH * 0.52f
-    val thick = cellH * 0.125f
-    val gap = thick * 1.45f
-    val lean = 0.14f
-    val digitsX = r.l + pad + dh * 0.02f
-    val digitsY = r.t + dh * 0.215f
-    val clockMode = mode == 3
-    if (clockMode) {
-        val digits = clock.replace(":", "")
-        seg7Text(digits, 4, digitsX, digitsY, cellW, cellH, thick, gap, lean, tint, ghost, true)
-        seg7Colon(digitsX + 2 * (cellW + gap) - gap * 0.5f, digitsY, cellH, thick, lean, tint, true)
-    } else {
-        seg7Text(freq, 4, digitsX, digitsY, cellW, cellH, thick, gap, lean, tint, ghost, true)
-        val mhzPitch = tagPitch
-        dotLabel(
-            "MHZ", digitsX + 4 * (cellW + gap) + gap * 0.2f,
-            digitsY + cellH - 7f * mhzPitch, mhzPitch, tint.copy(alpha = 0.75f)
-        )
-    }
-
-    val sideText = when {
-        clockMode -> "TIME"
-        mode == 1 -> genre
-        else -> call
-    }
-    val sideX0 = r.l + dw * 0.695f
-    val sideW = r.r - pad - sideX0
-    val sideCols = DotFont.columns(sideText)
-    val sidePitch = minOf(dh * 0.027f, sideW / (sideText.length.coerceAtLeast(1) * DotFont.PITCH_COLS))
-    val sideY = digitsY + (cellH - 7f * sidePitch) / 2f
-    val sideX = r.r - pad - sideCols.size * sidePitch + sidePitch
-    dotRow(sideCols, 0, sideCols.size, false, sideX, sideY, sidePitch, tint, ghost)
-
-    // ---- Row 3: dot-matrix line - messages, and the scrolling song in the full mode ----
-    val rowPitch = dh * 0.028f
-    val rowY = r.t + dh * 0.725f
-    val rowX = r.l + pad
-    val vis = ((dw - 2f * pad) / rowPitch).toInt()
-    val text = rowText ?: ""
-    val cols = DotFont.columns(text)
-    if (cols.size <= vis) {
-        dotRow(cols, 0, vis, false, rowX, rowY, rowPitch, tint, ghost)
-    } else {
-        val tape = IntArray(cols.size + 2 * DotFont.PITCH_COLS)
-        System.arraycopy(cols, 0, tape, 0, cols.size)
-        val first = marquee.toInt().mod(tape.size)
-        dotRow(tape, first, vis, true, rowX, rowY, rowPitch, tint, ghost)
     }
 }
