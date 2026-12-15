@@ -451,6 +451,7 @@ fun WjolRadioApp(
             fpModel = if (FpModels.byId(fpModel) != null) fpModel else "",
             onFpModel = { id ->
                 fpModel = id
+                engine.onFaceplateModelChanged(id)
                 appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit().putString(KEY_FP_MODEL, id).apply()
             },
@@ -942,6 +943,10 @@ fun SetupScreen(
 
                 // ===== Column 2 (wide): every audio section, stacked =====
                 SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
+                    if (fpModel == CD_FACEPLATE_ID) {
+                        CdChangerCard(engine, text, accent, muted)
+                        Spacer(Modifier.height(7.dp))
+                    }
                     SubCard(
                         title = "Static Interference", text = text, accent = accent,
                         expanded = staticExpanded, onExpandToggle = { staticExpanded = !staticExpanded },

@@ -230,7 +230,7 @@ fun ModelFaceplate(
     val tick = remember { mutableLongStateOf(0L) }
     val hasSpectrum = model.disp.hasSpectrum
     val needsTick = isPoweredOn && isMounted && !setupOpen &&
-        (model.cassette != null || hasSpectrum || dispMode == 2 || !hasFolder)
+        (model.cassette != null || hasSpectrum || dispMode == 2 || !hasFolder || engine.source == Source.CD)
     // The audio chain only does the spectrum sums while a display is showing it.
     DisposableEffect(hasSpectrum && needsTick) {
         FaceFx.spectrumWanted = hasSpectrum && needsTick
@@ -339,6 +339,26 @@ fun ModelFaceplate(
                         reverse = !reverse
                         flash(if (reverse) "REV" else "FWD")
                     }
+                    "SRC" -> {
+                        if (!engine.cdUnit) {
+                            flash("NO CD UNIT")
+                        } else {
+                            engine.toggleSource()
+                            flash(if (engine.source == Source.CD) "CD" else "TUNER")
+                        }
+                    }
+                    "RPT" -> {
+                        if (engine.source == Source.CD) {
+                            engine.toggleRepeat()
+                            flash("RPT " + listOf("OFF", "DISC", "TRACK")[engine.cdRepeat])
+                        } else flash("CD ONLY")
+                    }
+                    "RDM" -> {
+                        if (engine.source == Source.CD) {
+                            engine.toggleRandom()
+                            flash(if (engine.cdRandom) "RANDOM" else "RANDOM OFF")
+                        } else flash("CD ONLY")
+                    }
                 }
             }
         }
@@ -434,9 +454,16 @@ fun ModelFaceplate(
                         if (isPoweredOn) {
                             val station = STATIONS[stationIndex]
                             val seeking = engine.scanActive
+                            val cd = engine.source == Source.CD
                             val rowText: String? = when {
                                 flashText != null -> flashText
                                 !hasFolder -> statusText
+                                cd -> when {
+                                    loading -> "READING DISC..."
+                                    engine.cdAlbums[engine.cdSlot].isEmpty() -> "NO DISC - SET ONE IN SETUP"
+                                    engine.cdTrackCount == 0 -> "NO TRACKS ON THIS DISC"
+                                    else -> statusText
+                                }
                                 seeking && dispMode == 2 -> "SEEKING..."
                                 dispMode == 2 -> statusText
                                 else -> null
@@ -454,7 +481,17 @@ fun ModelFaceplate(
                                     rowText = rowText,
                                     marquee = anim.marquee,
                                     mono = mono, loud = loud, nr = nr, eq = eq,
-                                    bars = anim.bars, peaks = anim.peaks
+                                    bars = anim.bars, peaks = anim.peaks,
+                                    cd = cd,
+                                    preset = stationIndex,
+                                    disc = engine.cdSlot,
+                                    loaded = BooleanArray(CD_SLOTS) { engine.cdAlbums[it].isNotEmpty() },
+                                    track = engine.cdTrack,
+                                    trackCount = engine.cdTrackCount,
+                                    posSec = (engine.cdPositionMs() / 1000L).toInt(),
+                                    search = engine.cdSearchDir,
+                                    rpt = engine.cdRepeat,
+                                    rdm = engine.cdRandom
                                 )
                             )
                         }
@@ -468,6 +505,9 @@ fun ModelFaceplate(
                                 "NR" -> nr
                                 "MONO" -> mono
                                 "REV" -> reverse
+                                "RPT" -> engine.source == Source.CD && engine.cdRepeat != 0
+                                "RDM" -> engine.source == Source.CD && engine.cdRandom
+                                "SRC" -> engine.source == Source.CD
                                 "LOUD" -> loud
                                 "EQ" -> eq != 0
                                 "MUTE" -> engine.muted
@@ -479,7 +519,7 @@ fun ModelFaceplate(
 
                         // The preset that is playing
                         if (isPoweredOn) {
-                            val c = model.ctl("P${stationIndex + 1}")
+                            val c = model.ctl("P${(if (engine.source == Source.CD) engine.cdSlot else stationIndex) + 1}")
                             if (c != null) {
                                 drawRoundRect(
                                     tint.copy(alpha = 0.55f),

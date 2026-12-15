@@ -180,6 +180,40 @@ object FpModels {
             ),
             levers = listOf(),
             cassette = null
+        ),
+        FpModel(
+            id = "sonara", brand = "SONARA", model = "CD-6",
+            blurb = "6-disc CD changer - multicolor VFD, preset keys are discs",
+            imgW = 2172.0f, imgH = 724.0f,
+            base = R.drawable.fpm_sonara_base, lit = R.drawable.fpm_sonara_lit, glass = R.drawable.fpm_sonara_glass,
+            thumb = R.drawable.fpm_sonara_thumb, mount = R.drawable.headunit_k_mount,
+            unit = FpRect(60.0f, 60.0f, 2112.0f, 664.0f),
+            tintIndex = 3,
+            disp = FpDisp("VFD", FpRect(270.0f, 130.0f, 1560.0f, 460.0f)),
+            ctls = listOf(
+                FpCtl("EJECT", FpRect(96.0f, 148.0f, 204.0f, 232.0f), false, null),
+                FpCtl("PWR", FpRect(96.0f, 288.0f, 204.0f, 372.0f), false, FpLed(184.0f, 294.0f, 6.0f)),
+                FpCtl("SRC", FpRect(96.0f, 428.0f, 204.0f, 512.0f), false, null),
+                FpCtl("P1", FpRect(309.5f, 494.0f, 495.5f, 576.0f), false, null),
+                FpCtl("P2", FpRect(514.5f, 494.0f, 700.5f, 576.0f), false, null),
+                FpCtl("P3", FpRect(719.5f, 494.0f, 905.5f, 576.0f), false, null),
+                FpCtl("P4", FpRect(924.5f, 494.0f, 1110.5f, 576.0f), false, null),
+                FpCtl("P5", FpRect(1129.5f, 494.0f, 1315.5f, 576.0f), false, null),
+                FpCtl("P6", FpRect(1334.5f, 494.0f, 1520.5f, 576.0f), false, null),
+                FpCtl("RPT", FpRect(301.0f, 592.0f, 461.0f, 640.0f), false, FpLed(443.0f, 599.7f, 6.0f)),
+                FpCtl("RDM", FpRect(479.0f, 592.0f, 639.0f, 640.0f), false, FpLed(621.0f, 599.7f, 6.0f)),
+                FpCtl("BAND", FpRect(657.0f, 592.0f, 817.0f, 640.0f), false, FpLed(799.0f, 599.7f, 6.0f)),
+                FpCtl("LOUD", FpRect(835.0f, 592.0f, 995.0f, 640.0f), false, FpLed(977.0f, 599.7f, 6.0f)),
+                FpCtl("EQ", FpRect(1013.0f, 592.0f, 1173.0f, 640.0f), false, FpLed(1155.0f, 599.7f, 6.0f)),
+                FpCtl("DISP", FpRect(1191.0f, 592.0f, 1351.0f, 640.0f), false, FpLed(1333.0f, 599.7f, 6.0f)),
+                FpCtl("MUTE", FpRect(1369.0f, 592.0f, 1529.0f, 640.0f), false, FpLed(1511.0f, 599.7f, 6.0f)),
+                FpCtl("SETUP", FpRect(1742.0f, 124.0f, 1982.0f, 364.0f), true, null),
+                FpCtl("SEEK_DN", FpRect(1683.0f, 441.0f, 1833.0f, 523.0f), false, null),
+                FpCtl("SEEK_UP", FpRect(1891.0f, 441.0f, 2041.0f, 523.0f), false, null),
+                FpCtl("ILLUM", FpRect(1787.0f, 587.0f, 1937.0f, 633.0f), false, FpLed(1924.0f, 581.7f, 6.0f))
+            ),
+            levers = listOf(),
+            cassette = null
         )
     )
 

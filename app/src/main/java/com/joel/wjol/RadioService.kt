@@ -26,6 +26,8 @@ const val MEDIA_ROOT = "root"
 const val MEDIA_STATIONS = "stations"
 const val MEDIA_YEARS = "years"
 const val MEDIA_SETUP = "setup"
+const val MEDIA_CDS = "cds"
+const val CD_PREFIX = "cd:"
 const val STATION_PREFIX = "station:"
 const val YEAR_PREFIX = "year:"
 
@@ -86,6 +88,7 @@ class RadioService : MediaLibraryService() {
             session?.let {
                 it.notifyChildrenChanged(MEDIA_STATIONS, VISIBLE_STATIONS, null)
                 it.notifyChildrenChanged(MEDIA_YEARS, YEARS.size, null)
+                it.notifyChildrenChanged(MEDIA_CDS, CD_SLOTS, null)
             }
         }
     }
@@ -174,6 +177,28 @@ class RadioService : MediaLibraryService() {
         return MediaItem.Builder().setMediaId(stationMediaId(i)).setMediaMetadata(meta).build()
     }
 
+    private fun cdsFolder(): MediaItem =
+        folderItem(
+            MEDIA_CDS, "CD Changer", "6 discs",
+            MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM
+        )
+
+    private fun cdItem(slot: Int): MediaItem {
+        val s = slot.coerceIn(0, CD_SLOTS - 1)
+        val album = engine.cdAlbums[s]
+        val title = "Disc ${s + 1}"
+        val meta = MediaMetadata.Builder()
+            .setTitle(title)
+            .setDisplayTitle(title)
+            .setSubtitle(if (album.isEmpty()) "Empty" else album)
+            .setIsBrowsable(false)
+            .setIsPlayable(album.isNotEmpty())
+            .setMediaType(MediaMetadata.MEDIA_TYPE_ALBUM)
+            .build()
+        return MediaItem.Builder().setMediaId("$CD_PREFIX$s").setMediaMetadata(meta).build()
+    }
+
     private fun yearItem(year: String): MediaItem {
         val meta = MediaMetadata.Builder()
             .setTitle(year)
@@ -204,6 +229,9 @@ class RadioService : MediaLibraryService() {
         mediaId == MEDIA_STATIONS -> stationsFolder()
         mediaId == MEDIA_YEARS -> yearsFolder()
         mediaId == MEDIA_SETUP -> setupItem()
+        mediaId == MEDIA_CDS -> cdsFolder()
+        mediaId.startsWith(CD_PREFIX) ->
+            mediaId.removePrefix(CD_PREFIX).toIntOrNull()?.takeIf { it in 0 until CD_SLOTS }?.let { cdItem(it) }
         mediaId.startsWith(STATION_PREFIX) ->
             mediaId.removePrefix(STATION_PREFIX).substringBefore('@').toIntOrNull()
                 // Visible stations only - the hidden one is not browsable.
@@ -333,7 +361,10 @@ class RadioService : MediaLibraryService() {
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val children: List<MediaItem> = when (parentId) {
-                MEDIA_ROOT -> listOf(stationsFolder(), yearsFolder())
+                MEDIA_ROOT ->
+                    if (engine.cdUnit) listOf(stationsFolder(), yearsFolder(), cdsFolder())
+                    else listOf(stationsFolder(), yearsFolder())
+                MEDIA_CDS -> (0 until CD_SLOTS).map { cdItem(it) }
                 MEDIA_STATIONS ->
                     if (engine.treeUri == null) listOf(setupItem())
                     else (0 until VISIBLE_STATIONS).map { stationItem(it) }

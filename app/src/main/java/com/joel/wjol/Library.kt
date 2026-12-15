@@ -232,3 +232,94 @@ private fun parseSongDir(dir: DocumentFile, defaultArtist: String): List<Song> {
             else Song(f.uri, defaultArtist, base.trim())
         }
 }
+
+// ---------------------------------------------------------------------------
+// CD changer (v2.12.0). Albums live in <chosen folder>/CDs/<album>/*.mp3, one
+// subfolder per album. A slot (disc 1-6) is assigned an album folder NAME in
+// Setup. Tracks play in file-name order, like a real disc.
+// ---------------------------------------------------------------------------
+const val CDS_FOLDER = "CDs"
+const val CD_SLOTS = 6
+/** The only faceplate model that has the CD changer (see FpModels). */
+const val CD_FACEPLATE_ID = "sonara"
+const val KEY_SOURCE = "source"
+const val KEY_CD_SLOT = "cd_slot"
+
+object CdCache {
+    private val tracks = ConcurrentHashMap<String, List<Song>>()
+    @Volatile private var albums: List<String>? = null
+
+    fun clear() {
+        tracks.clear()
+        albums = null
+    }
+
+    fun albums(context: Context, treeUri: Uri): List<String> {
+        albums?.let { return it }
+        val loaded = try {
+            val root = DocumentFile.fromTreeUri(context, treeUri)
+            root?.listFiles()?.firstOrNull { it.isDirectory && it.name == CDS_FOLDER }
+                ?.listFiles()?.filter { it.isDirectory }?.mapNotNull { it.name }
+                ?.sortedWith(naturalOrder) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        albums = loaded
+        return loaded
+    }
+
+    fun tracks(context: Context, treeUri: Uri, album: String): List<Song> {
+        tracks[album]?.let { return it }
+        val loaded = try {
+            val root = DocumentFile.fromTreeUri(context, treeUri)
+            val dir = root?.listFiles()?.firstOrNull { it.isDirectory && it.name == CDS_FOLDER }
+                ?.listFiles()?.firstOrNull { it.isDirectory && it.name == album }
+            if (dir == null) emptyList() else {
+                val albumArtist = album.substringBefore(" - ", "").trim().ifEmpty { "Unknown Artist" }
+                dir.listFiles()
+                    .filter { it.isFile && it.name?.endsWith(".mp3", ignoreCase = true) == true }
+                    .sortedWith { a, b -> naturalOrder.compare(a.name ?: "", b.name ?: "") }
+                    .mapNotNull { f ->
+                        val name = f.name ?: return@mapNotNull null
+                        val base = name.dropLast(4).replace(TRACK_PREFIX, "").trim()
+                        val parts = base.split(" - ", limit = 2)
+                        if (parts.size == 2) Song(f.uri, parts[0].trim(), parts[1].trim())
+                        else Song(f.uri, albumArtist, base)
+                    }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        tracks[album] = loaded
+        return loaded
+    }
+}
+
+private val TRACK_PREFIX = Regex("^\\s*(?:\\d{1,3}\\s*[-._)]+\\s*|0\\d\\s+)")
+
+/** Compares names so "2" sorts before "10". */
+private val naturalOrder = Comparator<String> { a, b ->
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        if (a[i].isDigit() && b[j].isDigit()) {
+            var ei = i
+            while (ei < a.length && a[ei].isDigit()) ei++
+            var ej = j
+            while (ej < b.length && b[ej].isDigit()) ej++
+            val na = a.substring(i, ei).trimStart('0')
+            val nb = b.substring(j, ej).trimStart('0')
+            if (na.length != nb.length) return@Comparator na.length - nb.length
+            val c = na.compareTo(nb)
+            if (c != 0) return@Comparator c
+            i = ei
+            j = ej
+        } else {
+            val c = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+            if (c != 0) return@Comparator c
+            i++
+            j++
+        }
+    }
+    (a.length - i) - (b.length - j)
+}

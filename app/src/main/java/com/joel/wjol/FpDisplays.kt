@@ -22,6 +22,7 @@ import kotlin.math.sqrt
 //   LCD7  positive LCD: dark ink on a lit background, with a small analyzer (AURALINE)
 //   DOT   two-line dot-matrix: big frequency and call letters, tags, a message line (HALOTEK)
 //   SPEC  big spectrum analyzer beside the frequency (KYOTEX, the double-DIN)
+//   VFD   multicolor vacuum-fluorescent look: tuner or CD changer info + analyzer (SONARA)
 //
 // Every position is written for a reference size and scaled to the glass.
 // ---------------------------------------------------------------------------
@@ -42,7 +43,18 @@ internal class DispCtx(
     val nr: Boolean,
     val eq: Int,
     val bars: FloatArray,
-    val peaks: FloatArray
+    val peaks: FloatArray,
+    // CD changer (SONARA)
+    val cd: Boolean = false,
+    val preset: Int = 0,
+    val disc: Int = 0,
+    val loaded: BooleanArray = BooleanArray(6),
+    val track: Int = 0,
+    val trackCount: Int = 0,
+    val posSec: Int = 0,
+    val search: Int = 0,
+    val rpt: Int = 0,
+    val rdm: Boolean = false
 )
 
 internal fun DrawScope.drawDisplay(d: FpDisp, c: DispCtx) {
@@ -52,6 +64,7 @@ internal fun DrawScope.drawDisplay(d: FpDisp, c: DispCtx) {
         "LCD7" -> drawLcdDisplay(d.rect, c)
         "DOT" -> drawDotDisplay(d.rect, c)
         "SPEC" -> drawSpecDisplay(d.rect, c)
+        "VFD" -> drawVfdDisplay(d.rect, c)
         else -> Unit
     }
 }
@@ -494,6 +507,109 @@ internal fun DrawScope.drawSpecDisplay(r: FpRect, c: DispCtx) {
             // ---- message line ----
             drawRect(tint.copy(alpha = 0.30f), Offset(30f, 314f), Size(1232f, 1.6f))
             messageRow(c.rowText ?: "", 30f, 326f, 8.0f, 153, c.marquee, tint, ghost)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// VFD: the CD changer's glass. Multicolor like a vacuum-fluorescent tube: the
+// main text follows ILLUM, the extras are fixed cyan / yellow / magenta, and the
+// analyzer runs green to yellow to red. Reference 1290 x 330.
+// ---------------------------------------------------------------------------
+private val VFD_YELLOW = Color(0xFFFFE04A)
+private val VFD_MAGENTA = Color(0xFFFF5AD2)
+private val VFD_GREEN = Color(0xFF4CFF7A)
+private val VFD_RED = Color(0xFFFF4A3A)
+
+internal fun DrawScope.drawVfdDisplay(r: FpRect, c: DispCtx) {
+    val u = r.w / 1290f
+    val tint = c.tint
+    val ghost = tint.copy(alpha = 0.06f)
+    val dim = tint.copy(alpha = 0.14f)
+    translate(r.l, r.t) {
+        scale(u, u, Offset.Zero) {
+            // ---- tags ----
+            val tagP = 5.5f
+            var tx = 30f
+            val tags = listOf(
+                (if (c.cd) "CD" else "TUNER") to true,
+                (if (c.rpt == 2) "RPT1" else "RPT") to (c.rpt != 0),
+                "RDM" to c.rdm,
+                "LOUD" to c.loud,
+                "EQ" to (c.eq != 0),
+                "MONO" to c.mono
+            )
+            for ((label, lit) in tags) {
+                dotLabel(label, tx, 14f, tagP, if (lit) (if (label == "CD" || label == "TUNER") VFD_YELLOW else tint) else dim)
+                tx += (label.length * DotFont.PITCH_COLS + 3) * tagP
+            }
+            val yearW = c.year.length * DotFont.PITCH_COLS * tagP
+            if (!c.cd) dotLabel(c.year, 1262f - yearW, 14f, tagP, VFD_MAGENTA.copy(alpha = 0.85f))
+
+            // ---- main line ----
+            val bigP = 14f
+            if (c.cd) {
+                val hasDisc = c.trackCount > 0
+                val trk = if (hasDisc) String.format(java.util.Locale.US, "%02d", c.track + 1) else "--"
+                val t = if (hasDisc) String.format(java.util.Locale.US, "%d:%02d", c.posSec / 60, c.posSec % 60) else "-:--"
+                val big = bigDigitColumns(if (c.mode == 3) c.clock else "$trk $t")
+                dotRow(big, 0, big.size, false, 30f, 60f, bigP, tint, null)
+                dotLabel("TRK", 30f, 170f, 5f, VFD_GREEN.copy(alpha = 0.8f))
+                val side = if (c.search != 0) (if (c.search > 0) "FF >>" else "<< REW") else "DISC ${c.disc + 1}"
+                val sc = DotFont.columns(side)
+                dotRow(sc, 0, sc.size, false, 520f, 60f + (7f * bigP - 7f * 9f) / 2f, 9f, VFD_YELLOW, ghost)
+            } else {
+                val big = bigDigitColumns(if (c.mode == 3) c.clock else c.freq)
+                dotRow(big, 0, big.size, false, 30f + (27 - big.size).coerceAtLeast(0) * bigP, 60f, bigP, tint, null)
+                if (c.mode != 3) dotLabel("MHZ", 36f + 27 * bigP, 60f + 7f * bigP - 7f * 5f, 5f, tint.copy(alpha = 0.75f))
+                val side = sideTextFor(c)
+                val sc = DotFont.columns(side)
+                val sp = minOf(9f, 250f / (side.length.coerceAtLeast(1) * DotFont.PITCH_COLS))
+                dotRow(sc, 0, sc.size, false, 520f, 60f + (7f * bigP - 7f * sp) / 2f, sp, VFD_YELLOW, ghost)
+            }
+
+            // ---- six disc / preset boxes ----
+            for (i in 0 until 6) {
+                val x = 30f + i * 118f
+                val sel = if (c.cd) i == c.disc else i == c.preset
+                val have = if (c.cd) c.loaded[i] else true
+                val col = when {
+                    sel -> VFD_MAGENTA
+                    have -> tint.copy(alpha = 0.55f)
+                    else -> dim
+                }
+                drawRoundRect(col, Offset(x, 196f), Size(100f, 4f), CornerRadius(2f))
+                dotLabel((i + 1).toString(), x + 6f, 205f, 6f, col)
+                if (sel) drawRoundRect(VFD_MAGENTA.copy(alpha = 0.16f), Offset(x, 196f), Size(100f, 46f), CornerRadius(4f))
+            }
+
+            // ---- analyzer ----
+            val bw = 28f
+            val gx = 5f
+            val segs = 12
+            val pitchY = 15f
+            val bottom = 160f
+            for (i in 0 until 12) {
+                val bx = 790f + i * (bw + gx)
+                val lit = (c.bars[i] * segs).toInt().coerceIn(0, segs)
+                val pk = (c.peaks[i] * segs).toInt().coerceIn(0, segs - 1)
+                for (sg in 0 until segs) {
+                    val on = sg < lit
+                    val peak = !on && sg == pk && pk > 0
+                    val col = when {
+                        peak -> tint
+                        !on -> ghost
+                        sg >= 10 -> VFD_RED
+                        sg >= 7 -> VFD_YELLOW
+                        else -> VFD_GREEN
+                    }
+                    drawRect(col, Offset(bx, bottom - (sg + 1) * pitchY + 2f), Size(bw, 11f))
+                }
+            }
+
+            // ---- message line ----
+            drawRect(tint.copy(alpha = 0.30f), Offset(30f, 252f), Size(1232f, 1.6f))
+            messageRow(c.rowText ?: "", 30f, 266f, 8.0f, 153, c.marquee, VFD_GREEN, ghost)
         }
     }
 }

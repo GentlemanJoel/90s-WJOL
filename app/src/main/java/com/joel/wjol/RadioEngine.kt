@@ -38,6 +38,9 @@ import kotlin.random.Random
 // state). The station keeps "broadcasting" on the real clock while off, so
 // turning it back on lands at the live position, just like a real radio.
 // ---------------------------------------------------------------------------
+/** What the unit is playing. The CD changer only exists on the SONARA faceplate. */
+enum class Source { RADIO, CD }
+
 class RadioEngine private constructor(private val appContext: Context) {
 
     companion object {
@@ -96,6 +99,32 @@ class RadioEngine private constructor(private val appContext: Context) {
     var muted by mutableStateOf(false)
         private set
 
+    // ---- CD changer ----
+    var source by mutableStateOf(Source.RADIO)
+        private set
+    /** Selected disc, 0..5. */
+    var cdSlot by mutableStateOf(0)
+        private set
+    /** Album folder name assigned to each disc ("" = empty slot). */
+    var cdAlbums by mutableStateOf(List(CD_SLOTS) { "" })
+        private set
+    /** Track on the selected disc, 0-based, and how many there are. */
+    var cdTrack by mutableStateOf(0)
+        private set
+    var cdTrackCount by mutableStateOf(0)
+        private set
+    /** -1 rewinding, +1 fast-forwarding, 0 normal play. */
+    var cdSearchDir by mutableStateOf(0)
+        private set
+    /** 0 off, 1 repeat disc, 2 repeat track. */
+    var cdRepeat by mutableStateOf(0)
+        private set
+    var cdRandom by mutableStateOf(false)
+        private set
+    /** True when the faceplate on the dash has the changer (SONARA). */
+    var cdUnit by mutableStateOf(false)
+        private set
+
     /** True while the seek button is held and the dial is rolling. */
     var scanActive by mutableStateOf(false)
         private set
@@ -149,6 +178,13 @@ class RadioEngine private constructor(private val appContext: Context) {
     /** True while the hidden station is tuned: looping silence under loud static. */
     private var deadAir = false
 
+    // CD state
+    private var cdTracks: List<Song> = emptyList()
+    private var cdLoadedSlot = -1
+    private val cdResumeTrack = IntArray(CD_SLOTS)
+    private val cdResumePos = LongArray(CD_SLOTS)
+    private var cdSearchTick: Runnable? = null
+
     init {
         migrateStationOrder(appContext)
         RadioEffects.loadFromPrefs(appContext)
@@ -157,6 +193,19 @@ class RadioEngine private constructor(private val appContext: Context) {
         RadioEffects.currentStation = stationIndex
         year = prefs.getString(KEY_YEAR, null)?.takeIf { it in YEARS } ?: DEFAULT_YEAR
         treeUri = prefs.getString(KEY_TREE_URI, null)?.let { Uri.parse(it) }
+        cdUnit = prefs.getString(KEY_FP_MODEL, "") == CD_FACEPLATE_ID
+        cdSlot = prefs.getInt(KEY_CD_SLOT, 0).coerceIn(0, CD_SLOTS - 1)
+        cdAlbums = List(CD_SLOTS) { prefs.getString("cd_album_$it", "") ?: "" }
+        for (i in 0 until CD_SLOTS) {
+            cdResumeTrack[i] = prefs.getInt("cd_trk_$i", 0)
+            cdResumePos[i] = prefs.getLong("cd_pos_$i", 0L)
+        }
+        cdRepeat = prefs.getInt("cd_repeat", 0).coerceIn(0, 2)
+        cdRandom = prefs.getBoolean("cd_random", false)
+        if (cdUnit && prefs.getString(KEY_SOURCE, "radio") == "cd") {
+            source = Source.CD
+            RadioEffects.cdMode = true
+        }
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -174,6 +223,8 @@ class RadioEngine private constructor(private val appContext: Context) {
                     // another app taking the audio) = radio off. Freeze the station
                     // so it keeps "broadcasting" on the real clock while off.
                     snapshotActiveStation()
+                    if (source == Source.CD) snapshotCd()
+                    stopCdSearch()
                     isPoweredOn = false
                     tuneGeneration++
                     loading = false
@@ -206,13 +257,14 @@ class RadioEngine private constructor(private val appContext: Context) {
     fun powerOn() {
         everStarted = true
         if (isPoweredOn && (loading || isTunedToSelection())) return
-        Sfx.crackle(appContext)
+        if (source == Source.RADIO) Sfx.crackle(appContext)
         isPoweredOn = true
         requestTune()
     }
 
     fun powerOff() {
         cancelScan()
+        if (source == Source.CD) snapshotCd()
         if (isPoweredOn) Sfx.crackle(appContext)
         if (muted) setMute(false)
         isPoweredOn = false
@@ -233,9 +285,13 @@ class RadioEngine private constructor(private val appContext: Context) {
 
     fun toggleMute() = setMute(!muted)
 
-    fun selectStation(index: Int) = tune(index, null)
+    fun selectStation(index: Int) {
+        if (source == Source.CD) selectDisc(index) else tune(index, null)
+    }
 
-    fun stepStation(delta: Int) = tune(stationIndex + delta, null)
+    fun stepStation(delta: Int) {
+        if (source == Source.CD) cdStepTrack(delta) else tune(stationIndex + delta, null)
+    }
 
     // -----------------------------------------------------------------------
     // Seek. Press and hold an arrow for a moment, then let go: the dial rolls
@@ -249,6 +305,10 @@ class RadioEngine private constructor(private val appContext: Context) {
         if (scanActive || direction == 0) return
         // Seeking on a radio that is off does nothing, same as the real thing.
         if (!isPoweredOn) return
+        if (source == Source.CD) {
+            startCdSearch(direction)
+            return
+        }
 
         scanDir = if (direction > 0) 1 else -1
         scanFreq = STATIONS[stationIndex].freq.toDoubleOrNull() ?: BAND_BOTTOM
@@ -328,8 +388,12 @@ class RadioEngine private constructor(private val appContext: Context) {
         lockOnto(nearestStationTo(scanFreq))
     }
 
+    /** Finger lifted after a hold: a CD search ends here, a radio scan carries on by itself. */
+    fun releaseSeek() = stopCdSearch()
+
     /** Stops a scan without tuning anywhere - for the screen going away mid-hold. */
     fun cancelScan() {
+        stopCdSearch()
         if (!scanActive) return
         scanActive = false
         RadioEffects.scanning = false
@@ -359,7 +423,7 @@ class RadioEngine private constructor(private val appContext: Context) {
         year = newYear
         prefs.edit().putString(KEY_YEAR, newYear).apply()
         onLibraryChanged?.invoke()
-        if (isPoweredOn) requestTune()
+        if (isPoweredOn && source == Source.RADIO) requestTune()
     }
 
     /** Selects a station (and optionally a year) in one step, so voice requests only tune once. */
@@ -380,7 +444,7 @@ class RadioEngine private constructor(private val appContext: Context) {
             stationIndex = target
             prefs.edit().putInt(KEY_STATION, target).apply()
         }
-        if (isPoweredOn) requestTune()
+        if (isPoweredOn && source == Source.RADIO) requestTune()
     }
 
     /** New song folder from the phone's folder picker. Starts playing right away. */
@@ -388,6 +452,8 @@ class RadioEngine private constructor(private val appContext: Context) {
         prefs.edit().putString(KEY_TREE_URI, uri.toString()).apply()
         SongCache.clear()
         CommercialCache.clear()
+        CdCache.clear()
+        cdLoadedSlot = -1
         states.clear()
         activeStationIndex = -1
         treeUri = uri
@@ -401,13 +467,20 @@ class RadioEngine private constructor(private val appContext: Context) {
     /** Handles a station or year picked in Android Auto (see RadioService media IDs). */
     fun handleMediaRequest(mediaId: String) {
         when {
+            mediaId.startsWith(CD_PREFIX) -> {
+                val slot = mediaId.removePrefix(CD_PREFIX).toIntOrNull() ?: return
+                if (!cdUnit) return
+                setSource(Source.CD)
+                selectDisc(slot)
+            }
             mediaId.startsWith(STATION_PREFIX) -> {
+                setSource(Source.RADIO)
                 val body = mediaId.removePrefix(STATION_PREFIX)
                 val index = body.substringBefore('@').toIntOrNull() ?: return
                 val requestedYear = body.substringAfter('@', "").takeIf { it in YEARS }
                 tune(index, requestedYear)
             }
-            mediaId.startsWith(YEAR_PREFIX) -> changeYear(mediaId.removePrefix(YEAR_PREFIX))
+            mediaId.startsWith(YEAR_PREFIX) -> { setSource(Source.RADIO); changeYear(mediaId.removePrefix(YEAR_PREFIX)) }
         }
     }
 
@@ -445,13 +518,20 @@ class RadioEngine private constructor(private val appContext: Context) {
     // -----------------------------------------------------------------------
 
     private fun isTunedToSelection(): Boolean =
-        activeStationIndex == stationIndex &&
+        if (source == Source.CD) {
+            cdLoadedSlot == cdSlot && player.mediaItemCount > 0 && player.playWhenReady &&
+                player.playbackState != Player.STATE_IDLE
+        } else activeStationIndex == stationIndex &&
             lastYear == year &&
             player.mediaItemCount > 0 &&
             player.playWhenReady &&
             player.playbackState != Player.STATE_IDLE
 
     private fun requestTune() {
+        if (source == Source.CD) {
+            requestCdTune()
+            return
+        }
         // The hidden station has no library behind it at all - it plays dead
         // air, and it does that with or without a song folder selected.
         if (stationIndex == HIDDEN_STATION) {
@@ -649,6 +729,10 @@ class RadioEngine private constructor(private val appContext: Context) {
     }
 
     private fun handleTrackEnded() {
+        if (source == Source.CD) {
+            cdAutoNext()
+            return
+        }
         // The silent loop repeats rather than ending, but if it ever does end
         // there is nothing to advance to.
         if (deadAir) return
@@ -709,6 +793,10 @@ class RadioEngine private constructor(private val appContext: Context) {
     }
 
     private fun advance() {
+        if (source == Source.CD) {
+            cdAutoNext()
+            return
+        }
         if (activePool.isEmpty() || activeStationIndex < 0) return
         val next = pickRandom(activePool, exclude = currentSong)
         states[activeStationIndex] = StationState(
@@ -746,6 +834,263 @@ class RadioEngine private constructor(private val appContext: Context) {
             .build()
         return MediaItem.Builder()
             .setMediaId(stationMediaId(index))
+            .setUri(song.uri)
+            .setMediaMetadata(meta)
+            .build()
+    }
+
+    // -----------------------------------------------------------------------
+    // CD changer. Six discs; the preset keys pick the disc. Each disc remembers
+    // its track and position. Tracks play in order; at the end of a disc the
+    // changer moves on to the next loaded disc (or repeats, per RPT). There is
+    // no static, no lo-fi and no commercials in this mode.
+    // -----------------------------------------------------------------------
+
+    /** The faceplate on the dash changed; only the CD faceplate keeps CD mode. */
+    fun onFaceplateModelChanged(id: String) {
+        cdUnit = id == CD_FACEPLATE_ID
+        if (!cdUnit && source == Source.CD) setSource(Source.RADIO)
+    }
+
+    fun setSource(target: Source) {
+        if (target == source) return
+        if (target == Source.CD && !cdUnit) return
+        stopCdSearch()
+        if (target == Source.CD) {
+            // Freeze the station so it keeps "broadcasting" while the disc plays.
+            snapshotActiveStation()
+            activeStationIndex = -1
+            cancelScan()
+            leaveDeadAir()
+            isCommercial = false
+            adsRemainingInBreak = 0
+            source = Source.CD
+            RadioEffects.cdMode = true
+        } else {
+            snapshotCd()
+            source = Source.RADIO
+            RadioEffects.cdMode = false
+            cdLoadedSlot = -1
+            cdSearchDir = 0
+        }
+        prefs.edit().putString(KEY_SOURCE, if (source == Source.CD) "cd" else "radio").apply()
+        applyVolume()
+        if (isPoweredOn) requestTune() else if (source == Source.RADIO) currentSong = null
+    }
+
+    fun toggleSource() = setSource(if (source == Source.CD) Source.RADIO else Source.CD)
+
+    fun setCdAlbum(slot: Int, album: String) {
+        if (slot !in 0 until CD_SLOTS) return
+        cdAlbums = cdAlbums.toMutableList().also { it[slot] = album }
+        prefs.edit().putString("cd_album_$slot", album)
+            .putInt("cd_trk_$slot", 0).putLong("cd_pos_$slot", 0L).apply()
+        cdResumeTrack[slot] = 0
+        cdResumePos[slot] = 0L
+        if (cdLoadedSlot == slot) cdLoadedSlot = -1
+        if (source == Source.CD && cdSlot == slot && isPoweredOn) requestTune()
+        onLibraryChanged?.invoke()
+    }
+
+    fun selectDisc(slot: Int) {
+        if (slot !in 0 until CD_SLOTS) return
+        if (slot == cdSlot && isPoweredOn && (loading || isTunedToSelection())) return
+        snapshotCd()
+        cdSlot = slot
+        prefs.edit().putInt(KEY_CD_SLOT, slot).apply()
+        cdSearchDir = 0
+        stopCdSearch()
+        if (isPoweredOn) requestTune()
+    }
+
+    fun nextDisc(delta: Int) {
+        val n = CD_SLOTS
+        var s = cdSlot
+        for (i in 1..n) {
+            val c = (cdSlot + delta * i).mod(n)
+            if (cdAlbums[c].isNotEmpty()) { s = c; break }
+        }
+        selectDisc(s)
+    }
+
+    fun toggleRepeat() {
+        cdRepeat = (cdRepeat + 1) % 3
+        prefs.edit().putInt("cd_repeat", cdRepeat).apply()
+    }
+
+    fun toggleRandom() {
+        cdRandom = !cdRandom
+        prefs.edit().putBoolean("cd_random", cdRandom).apply()
+    }
+
+    /** Position in the current track, for the glass. */
+    fun cdPositionMs(): Long = player.currentPosition.coerceAtLeast(0)
+
+    private fun snapshotCd() {
+        val slot = cdLoadedSlot
+        if (slot < 0 || player.mediaItemCount == 0) return
+        cdResumeTrack[slot] = cdTrack
+        cdResumePos[slot] = player.currentPosition.coerceAtLeast(0)
+        prefs.edit().putInt("cd_trk_$slot", cdTrack).putLong("cd_pos_$slot", cdResumePos[slot]).apply()
+    }
+
+    private fun requestCdTune() {
+        val uri = treeUri
+        val slot = cdSlot
+        val album = cdAlbums[slot]
+        val gen = ++tuneGeneration
+        if (uri == null || album.isEmpty()) {
+            loading = false
+            cdLoadedSlot = -1
+            cdTracks = emptyList()
+            cdTrackCount = 0
+            cdTrack = 0
+            currentSong = null
+            pendingSeek = null
+            player.stop()
+            player.clearMediaItems()
+            return
+        }
+        loading = true
+        io.execute {
+            val tracks = CdCache.tracks(appContext, uri, album)
+            main.post {
+                if (gen != tuneGeneration) return@post
+                loading = false
+                if (isPoweredOn && source == Source.CD) startCd(slot, tracks)
+            }
+        }
+    }
+
+    private fun startCd(slot: Int, tracks: List<Song>) {
+        leaveDeadAir()
+        isCommercial = false
+        activeStationIndex = -1
+        RadioEffects.cdMode = true
+        cdTracks = tracks
+        cdLoadedSlot = slot
+        cdTrackCount = tracks.size
+        consecutiveErrors = 0
+        applyVolume()
+        if (tracks.isEmpty()) {
+            currentSong = null
+            cdTrack = 0
+            player.stop()
+            player.clearMediaItems()
+            return
+        }
+        val idx = cdResumeTrack[slot].coerceIn(0, tracks.size - 1)
+        val pos = cdResumePos[slot]
+        playCdTrack(idx, if (pos > 1000) PendingSeek.Absolute(pos) else null)
+    }
+
+    private fun playCdTrack(index: Int, seek: PendingSeek?) {
+        val tracks = cdTracks
+        if (tracks.isEmpty()) return
+        val i = index.mod(tracks.size)
+        val song = tracks[i]
+        cdTrack = i
+        currentSong = song
+        pendingSeek = seek
+        cdResumeTrack[cdSlot] = i
+        cdResumePos[cdSlot] = 0L
+        player.setMediaItem(buildCdItem(song, i))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    /** Track up / down (tap on the seek keys, steering wheel, Android Auto). */
+    private fun cdStepTrack(delta: Int) {
+        if (!isPoweredOn || cdTracks.isEmpty()) return
+        // Like a real player: back within the first seconds goes to the previous track,
+        // later it restarts this one.
+        if (delta < 0 && player.currentPosition > 3000) {
+            playCdTrack(cdTrack, null)
+            return
+        }
+        playCdTrack(cdTrack + delta, null)
+    }
+
+    /** A track finished (or failed): next per the RPT / RDM settings. */
+    private fun cdAutoNext() {
+        val tracks = cdTracks
+        if (tracks.isEmpty()) return
+        if (cdRepeat == 2) {
+            playCdTrack(cdTrack, null)
+            return
+        }
+        if (cdRandom && tracks.size > 1) {
+            var n = Random.nextInt(tracks.size)
+            if (n == cdTrack) n = (n + 1) % tracks.size
+            playCdTrack(n, null)
+            return
+        }
+        if (cdTrack + 1 < tracks.size) {
+            playCdTrack(cdTrack + 1, null)
+            return
+        }
+        // End of the disc.
+        if (cdRepeat == 1) {
+            playCdTrack(0, null)
+            return
+        }
+        val others = (1 until CD_SLOTS).map { (cdSlot + it).mod(CD_SLOTS) }.filter { cdAlbums[it].isNotEmpty() }
+        if (others.isEmpty()) {
+            playCdTrack(0, null)
+        } else {
+            cdResumeTrack[cdSlot] = 0
+            cdResumePos[cdSlot] = 0L
+            val next = others.first()
+            cdResumeTrack[next] = 0
+            cdResumePos[next] = 0L
+            cdSlot = next
+            prefs.edit().putInt(KEY_CD_SLOT, next).apply()
+            requestTune()
+        }
+    }
+
+    /** Hold a seek key: the player jumps along the track in short audible snippets. */
+    private fun startCdSearch(direction: Int) {
+        if (cdSearchDir != 0 || player.mediaItemCount == 0) return
+        cdSearchDir = if (direction > 0) 1 else -1
+        val tick = object : Runnable {
+            override fun run() {
+                if (cdSearchDir == 0) return
+                val dur = player.duration
+                val pos = player.currentPosition
+                val target = pos + cdSearchDir * 2500L
+                if (dur > 0 && dur != C.TIME_UNSET && target >= dur - 500) {
+                    stopCdSearch()
+                    cdAutoNext()
+                    return
+                }
+                player.seekTo(target.coerceAtLeast(0))
+                main.postDelayed(this, 140)
+            }
+        }
+        cdSearchTick = tick
+        main.postDelayed(tick, 140)
+    }
+
+    private fun stopCdSearch() {
+        cdSearchTick?.let { main.removeCallbacks(it) }
+        cdSearchTick = null
+        if (cdSearchDir != 0) cdSearchDir = 0
+    }
+
+    private fun buildCdItem(song: Song, index: Int): MediaItem {
+        val album = cdAlbums[cdSlot]
+        val label = "DISC ${cdSlot + 1} · TRACK ${index + 1}"
+        val meta = MediaMetadata.Builder()
+            .setTitle(song.title)
+            .setArtist(song.artist)
+            .setAlbumTitle("$label · $album")
+            .setStation(label)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId("$CD_PREFIX$cdSlot")
             .setUri(song.uri)
             .setMediaMetadata(meta)
             .build()

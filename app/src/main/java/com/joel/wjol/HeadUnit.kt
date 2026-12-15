@@ -121,6 +121,7 @@ internal fun Modifier.seekButton(
                     engine.startScan(direction)
                     // Swallow the lift so it does not also count as a press.
                     waitForUpOrCancellation()
+                    engine.releaseSeek()
                 }
             }
             onPress(false)

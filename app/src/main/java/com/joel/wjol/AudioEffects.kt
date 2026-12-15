@@ -94,6 +94,23 @@ object RadioEffects {
      */
     @Volatile var deadAir: Boolean = false
 
+    /**
+     * True while the CD changer is the source. Static and Lo-Fi step aside
+     * completely: a disc is clean, full range, and has no interference.
+     */
+    @Volatile var cdMode: Boolean = false
+
+    // CD damage ("scratched disc"): same shape as the static settings. In every
+    // five minutes of playback, between min and max percent of the time is
+    // damaged, in events between min and max seconds long. Severity picks the
+    // mix: low = ticks and short mutes, high = skipping loops and digital hash.
+    @Volatile var cdDamageEnabled: Boolean = false
+    @Volatile var cdDamageMinCoveragePct: Int = 1
+    @Volatile var cdDamageMaxCoveragePct: Int = 3
+    @Volatile var cdDamageMinDurationSec: Float = 0.15f
+    @Volatile var cdDamageMaxDurationSec: Float = 1.2f
+    @Volatile var cdDamageSeverity: Float = 0.5f
+
     /** True while a commercial is on air, so the boost stage knows to engage. */
     @Volatile var commercialPlaying: Boolean = false
 
@@ -142,6 +159,12 @@ object RadioEffects {
     private const val KEY_COMM_MIN_SONGS = "fx_comm_min_songs"
     private const val KEY_COMM_MAX_SONGS = "fx_comm_max_songs"
     private const val KEY_COMM_MAX_CONSEC = "fx_comm_max_consec"
+    private const val KEY_CD_DMG = "fx_cd_dmg"
+    private const val KEY_CD_DMG_MIN_COV = "fx_cd_dmg_min_cov"
+    private const val KEY_CD_DMG_MAX_COV = "fx_cd_dmg_max_cov"
+    private const val KEY_CD_DMG_MIN_DUR = "fx_cd_dmg_min_dur"
+    private const val KEY_CD_DMG_MAX_DUR = "fx_cd_dmg_max_dur"
+    private const val KEY_CD_DMG_SEV = "fx_cd_dmg_sev"
     private const val KEY_BASS_DB = "fx_bass_db"
     private const val KEY_TREBLE_DB = "fx_treble_db"
 
@@ -165,6 +188,12 @@ object RadioEffects {
         commercialMinSongs = p.getInt(KEY_COMM_MIN_SONGS, 3)
         commercialMaxSongs = p.getInt(KEY_COMM_MAX_SONGS, 6)
         commercialMaxConsecutive = p.getInt(KEY_COMM_MAX_CONSEC, 1)
+        cdDamageEnabled = p.getBoolean(KEY_CD_DMG, false)
+        cdDamageMinCoveragePct = p.getInt(KEY_CD_DMG_MIN_COV, 1)
+        cdDamageMaxCoveragePct = p.getInt(KEY_CD_DMG_MAX_COV, 3)
+        cdDamageMinDurationSec = p.getFloat(KEY_CD_DMG_MIN_DUR, 0.15f)
+        cdDamageMaxDurationSec = p.getFloat(KEY_CD_DMG_MAX_DUR, 1.2f)
+        cdDamageSeverity = p.getFloat(KEY_CD_DMG_SEV, 0.5f)
         bassDb = p.getFloat(KEY_BASS_DB, 0f)
         trebleDb = p.getFloat(KEY_TREBLE_DB, 0f)
     }
@@ -219,6 +248,12 @@ object RadioEffects {
     fun setCommercialMinSongs(context: Context, v: Int) { commercialMinSongs = v; prefs(context).edit().putInt(KEY_COMM_MIN_SONGS, v).apply() }
     fun setCommercialMaxSongs(context: Context, v: Int) { commercialMaxSongs = v; prefs(context).edit().putInt(KEY_COMM_MAX_SONGS, v).apply() }
     fun setCommercialMaxConsecutive(context: Context, v: Int) { commercialMaxConsecutive = v; prefs(context).edit().putInt(KEY_COMM_MAX_CONSEC, v).apply() }
+    fun setCdDamage(context: Context, v: Boolean) { cdDamageEnabled = v; prefs(context).edit().putBoolean(KEY_CD_DMG, v).apply() }
+    fun setCdDamageMinCoverage(context: Context, v: Int) { cdDamageMinCoveragePct = v; prefs(context).edit().putInt(KEY_CD_DMG_MIN_COV, v).apply() }
+    fun setCdDamageMaxCoverage(context: Context, v: Int) { cdDamageMaxCoveragePct = v; prefs(context).edit().putInt(KEY_CD_DMG_MAX_COV, v).apply() }
+    fun setCdDamageMinDuration(context: Context, v: Float) { cdDamageMinDurationSec = v; prefs(context).edit().putFloat(KEY_CD_DMG_MIN_DUR, v).apply() }
+    fun setCdDamageMaxDuration(context: Context, v: Float) { cdDamageMaxDurationSec = v; prefs(context).edit().putFloat(KEY_CD_DMG_MAX_DUR, v).apply() }
+    fun setCdDamageSeverity(context: Context, v: Float) { cdDamageSeverity = v; prefs(context).edit().putFloat(KEY_CD_DMG_SEV, v).apply() }
     fun setBassDb(context: Context, v: Float) { bassDb = v; prefs(context).edit().putFloat(KEY_BASS_DB, v).apply() }
     fun setTrebleDb(context: Context, v: Float) { trebleDb = v; prefs(context).edit().putFloat(KEY_TREBLE_DB, v).apply() }
 }
@@ -365,6 +400,13 @@ class StaticAudioProcessor : BaseAudioProcessor() {
         if (remaining == 0) return
         val outputBuffer = replaceOutputBuffer(remaining)
 
+        // A disc has no interference at all.
+        if (RadioEffects.cdMode) {
+            outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+            return
+        }
+
         // ---- Dead air / scanning: noise replaces the programme entirely ----
         val deadAir = RadioEffects.deadAir
         val scanning = RadioEffects.scanning
@@ -488,7 +530,7 @@ class LoFiAudioProcessor : BaseAudioProcessor() {
         if (remaining == 0) return
         val outputBuffer = replaceOutputBuffer(remaining)
 
-        if (!RadioEffects.loFiEnabled) {
+        if (!RadioEffects.loFiEnabled || RadioEffects.cdMode) {
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
             return
@@ -776,6 +818,7 @@ class EffectsRenderersFactory(context: Context) : DefaultRenderersFactory(contex
         enableAudioTrackPlaybackParams: Boolean
     ): AudioSink {
         val chain = DefaultAudioSink.DefaultAudioProcessorChain(
+            CdDamageProcessor(),
             StaticAudioProcessor(),
             LoFiAudioProcessor(),
             ToneAudioProcessor(),
@@ -789,4 +832,190 @@ class EffectsRenderersFactory(context: Context) : DefaultRenderersFactory(contex
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .build()
     }
+}
+
+// ---------------------------------------------------------------------------
+// Scratched-disc effect, CD changer only. Keeps the last half second of audio
+// and, during a damage event, does one of four things to it:
+//  - TICKS: short clicks scattered over the event (light surface scratch)
+//  - GATE: the sound chops in and out (laser losing the track)
+//  - SKIP: the last fraction of a second repeats (the classic stuck CD)
+//  - CRUNCH: the music dissolves into digital hash
+// Events are planned per five-minute window as a share of airtime, exactly
+// like the static bursts, so the same sliders make sense.
+// ---------------------------------------------------------------------------
+class CdDamageProcessor : BaseAudioProcessor() {
+
+    private companion object {
+        const val WINDOW_SECONDS = 300.0
+        const val MAX_EVENTS = 40
+        const val HISTORY_SECONDS = 0.5
+    }
+
+    private var rate = 44100
+    private var ch = 2
+    private var windowFrames = 0L
+    private var frameInWindow = 0L
+    private val evOffset = LongArray(MAX_EVENTS)
+    private val evLength = LongArray(MAX_EVENTS)
+    private var evCount = 0
+    private var evNext = 0
+    private val random = Random(System.nanoTime())
+
+    private var history = ShortArray(0)
+    private var histPos = 0
+    private var loop = ShortArray(0)
+    private var loopFrames = 0
+    private var loopPos = 0
+
+    private var remaining = 0L
+    private var type = 0
+    private var gateOn = true
+    private var gateLeft = 0
+    private var tickLeft = 0
+    private var tickGap = 0
+    private var sevNow = 0.5
+
+    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw UnhandledAudioFormatException(inputAudioFormat)
+        rate = inputAudioFormat.sampleRate
+        ch = inputAudioFormat.channelCount.coerceAtLeast(1)
+        windowFrames = (WINDOW_SECONDS * rate).toLong()
+        history = ShortArray((HISTORY_SECONDS * rate).toInt() * ch)
+        loop = ShortArray((0.2 * rate).toInt() * ch)
+        histPos = 0
+        remaining = 0
+        planWindow()
+        return inputAudioFormat
+    }
+
+    private fun planWindow() {
+        frameInWindow = 0
+        evNext = 0
+        evCount = 0
+        val lo = RadioEffects.cdDamageMinCoveragePct.coerceIn(0, 100)
+        val hi = RadioEffects.cdDamageMaxCoveragePct.coerceIn(lo, 100)
+        val pct = if (hi <= lo) lo else lo + random.nextInt(hi - lo + 1)
+        if (pct <= 0 || windowFrames <= 0) return
+        val budget = (windowFrames * pct / 100.0).toLong().coerceAtLeast(1)
+        val minLen = (RadioEffects.cdDamageMinDurationSec.coerceAtLeast(0.03f) * rate).toLong()
+        val maxLen = (RadioEffects.cdDamageMaxDurationSec * rate).toLong().coerceAtLeast(minLen)
+        val avg = ((minLen + maxLen) / 2).coerceAtLeast(1)
+        val count = (budget / avg).toInt().coerceIn(1, MAX_EVENTS)
+        val each = budget / count
+        val slot = windowFrames / count
+        for (i in 0 until count) {
+            val len = (each * (0.6 + random.nextDouble() * 0.8)).toLong().coerceIn(minLen, maxLen).coerceAtMost(slot / 2)
+            evLength[i] = len.coerceAtLeast(1)
+            evOffset[i] = i * slot + (random.nextDouble() * (slot - len)).toLong().coerceAtLeast(0)
+        }
+        evCount = count
+    }
+
+    private fun startEvent(len: Long) {
+        remaining = len
+        val sev = RadioEffects.cdDamageSeverity.coerceIn(0f, 1f).toDouble()
+        sevNow = sev
+        val r = random.nextDouble()
+        // Weights shift from ticks/gates (mild) to skips/hash (harsh) with severity.
+        val wTick = 0.6 - 0.5 * sev
+        val wGate = 0.4 - 0.15 * sev
+        val wSkip = 0.1 + 0.45 * sev
+        val total = wTick + wGate + wSkip + 0.05 + 0.25 * sev
+        val x = r * total
+        type = when {
+            x < wTick -> 0
+            x < wTick + wGate -> 1
+            x < wTick + wGate + wSkip -> 2
+            else -> 3
+        }
+        gateOn = true
+        gateLeft = 0
+        tickLeft = 0
+        tickGap = 0
+        if (type == 2) {
+            val frames = ((0.03 + random.nextDouble() * (0.05 + 0.10 * sev)) * rate).toInt()
+                .coerceIn(64, loop.size / ch)
+            loopFrames = frames
+            loopPos = 0
+            // Copy the most recent frames out of the ring.
+            val total = history.size / ch
+            for (f in 0 until frames) {
+                val src = ((histPos / ch - frames + f).mod(total)) * ch
+                for (c in 0 until ch) loop[f * ch + c] = history[src + c]
+            }
+        }
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val size = inputBuffer.remaining()
+        if (size == 0) return
+        val out = replaceOutputBuffer(size)
+        if (!RadioEffects.cdMode || !RadioEffects.cdDamageEnabled || history.isEmpty()) {
+            remaining = 0
+            out.put(inputBuffer)
+            out.flip()
+            return
+        }
+        val frame = ShortArray(ch)
+        while (inputBuffer.remaining() >= 2 * ch) {
+            for (c in 0 until ch) frame[c] = inputBuffer.short
+            frameInWindow++
+            if (windowFrames > 0 && frameInWindow >= windowFrames) planWindow()
+            if (remaining <= 0 && evNext < evCount && frameInWindow >= evOffset[evNext]) {
+                startEvent(evLength[evNext])
+                evNext++
+            }
+            // The clean frame goes into history first, whatever happens to it.
+            for (c in 0 until ch) history[histPos + c] = frame[c]
+            histPos = (histPos + ch) % history.size
+
+            if (remaining > 0) {
+                remaining--
+                when (type) {
+                    0 -> { // ticks
+                        if (tickLeft > 0) {
+                            tickLeft--
+                            val a = (6000 + sevNow * 14000).toInt()
+                            for (c in 0 until ch) {
+                                frame[c] = (frame[c] + random.nextInt(-a, a)).coerceIn(-32768, 32767).toShort()
+                            }
+                        } else if (--tickGap <= 0) {
+                            tickLeft = (0.002 * rate).toInt() + random.nextInt((0.003 * rate).toInt() + 1)
+                            tickGap = ((0.03 + random.nextDouble() * 0.12) * rate).toInt()
+                        }
+                    }
+                    1 -> { // gate
+                        if (--gateLeft <= 0) {
+                            gateOn = !gateOn
+                            gateLeft = ((0.02 + random.nextDouble() * 0.05) * rate).toInt()
+                        }
+                        if (!gateOn) for (c in 0 until ch) frame[c] = 0
+                    }
+                    2 -> { // skip: repeat the captured fragment
+                        for (c in 0 until ch) frame[c] = loop[loopPos * ch + c]
+                        if (++loopPos >= loopFrames) loopPos = 0
+                    }
+                    else -> { // crunch
+                        for (c in 0 until ch) {
+                            val n = random.nextInt(-14000, 14000)
+                            val crushed = (frame[c] / 2048) * 2048
+                            frame[c] = (crushed * 0.3 + n * (0.4 + 0.5 * sevNow)).toInt().coerceIn(-32768, 32767).toShort()
+                        }
+                    }
+                }
+            }
+            for (c in 0 until ch) out.putShort(frame[c])
+        }
+        while (inputBuffer.hasRemaining()) out.put(inputBuffer.get())
+        out.flip()
+    }
+
+    override fun onReset() {
+        remaining = 0
+        histPos = 0
+        if (history.isNotEmpty()) history.fill(0)
+    }
+
+    override fun isActive(): Boolean = true
 }
