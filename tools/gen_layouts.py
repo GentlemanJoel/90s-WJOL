@@ -3,12 +3,8 @@ Usage: python tools/gen_layouts.py layout.json app/src/main/java/com/joel/wjol/H
 import json, sys
 d = json.load(open(sys.argv[1]))
 ENTRIES = [  # key, label, on, off, mount, black
-    ('classic', 'Size 1 - Phone fit', 'headunit_on', 'headunit_off', 'headunit_off_mount', False),
-    ('c1', 'Size 2 - Car S', 'headunit_c1_on', 'headunit_c1_off', 'headunit_c1_mount', False),
-    ('c2', 'Size 3 - Car M', 'headunit_c2_on', 'headunit_c2_off', 'headunit_c2_mount', False),
-    ('c3', 'Size 4 - Car L', 'headunit_c3_on', 'headunit_c3_off', 'headunit_c3_mount', False),
-    ('k', 'Size 5 - Black surround', 'headunit_k_on', 'headunit_k_off', 'headunit_k_mount', True),
-    ('kf', 'Size 6 - Black, controls left', 'headunit_kf_on', 'headunit_kf_off', 'headunit_kf_mount', True),
+    ('classic', 'Size 1 - Vinyl dash', 'headunit_on', 'headunit_off', 'headunit_off_mount', False),
+    ('k', 'Size 2 - Black surround', 'headunit_k_on', 'headunit_k_off', 'headunit_k_mount', True),
 ]
 def sp(v, w, h):
     l, t, r, b = v
@@ -41,10 +37,9 @@ src = '''package com.joel.wjol
 // Positions are FRACTIONS of the picture, so they hold at any screen size.
 // Regenerate rather than hand-edit.
 //
-// Size 1 is the original picture. Sizes 2-4 are the same unit stretched taller.
-// Size 5 is size 1 on a glossy black surround; size 6 is size 5 mirrored so the
-// power button and station controls are on the left (text is drawn by the app,
-// so nothing reads backwards).
+// Size 1 is the original picture on the vinyl dash. Size 2 is the same unit on
+// a solid glossy black surround (the default). The taller car sizes and the
+// mirrored layout were dropped in v2.10.0.
 // ---------------------------------------------------------------------------
 
 /** Fractional rectangle within a picture. */

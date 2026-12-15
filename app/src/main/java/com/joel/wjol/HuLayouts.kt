@@ -5,10 +5,9 @@ package com.joel.wjol
 // Positions are FRACTIONS of the picture, so they hold at any screen size.
 // Regenerate rather than hand-edit.
 //
-// Size 1 is the original picture. Sizes 2-4 are the same unit stretched taller.
-// Size 5 is size 1 on a glossy black surround; size 6 is size 5 mirrored so the
-// power button and station controls are on the left (text is drawn by the app,
-// so nothing reads backwards).
+// Size 1 is the original picture on the vinyl dash. Size 2 is the same unit on
+// a solid glossy black surround (the default). The taller car sizes and the
+// mirrored layout were dropped in v2.10.0.
 // ---------------------------------------------------------------------------
 
 /** Fractional rectangle within a picture. */
@@ -32,7 +31,7 @@ class HuLayout(
 object HuLayouts {
     val all: List<HuLayout> = listOf(
         HuLayout(
-            label = "Size 1 - Phone fit",
+            label = "Size 1 - Vinyl dash",
             imgW = 2172f, imgH = 724f,
             on = R.drawable.headunit_on, off = R.drawable.headunit_off, mount = R.drawable.headunit_off_mount,
             black = false,
@@ -48,79 +47,13 @@ object HuLayouts {
             prev = HuSpot(0.76197f, 0.36188f, 0.87017f, 0.53177f),
             next = HuSpot(0.76197f, 0.56354f, 0.87017f, 0.73204f),
             power = HuSpot(0.86556f, 0.37569f, 0.96455f, 0.67680f),
-            knob = HuSpot(0.10221f, 0.41713f, 0.20626f, 0.72928f),
+            knob = HuSpot(0.09784f, 0.38122f, 0.20189f, 0.69337f),
             plate = HuSpot(0.79328f, 0.18508f, 0.93692f, 0.28039f),
             unit = HuSpot(0.02762f, 0.08287f, 0.97238f, 0.91713f),
-            eject = HuSpot(0.05755f, 0.20442f, 0.09530f, 0.31077f)
+            eject = HuSpot(0.05157f, 0.20442f, 0.08932f, 0.31077f)
         ),
         HuLayout(
-            label = "Size 2 - Car S",
-            imgW = 2172f, imgH = 875f,
-            on = R.drawable.headunit_c1_on, off = R.drawable.headunit_c1_off, mount = R.drawable.headunit_c1_mount,
-            black = false,
-            lcd = HuSpot(0.20810f, 0.35714f, 0.52486f, 0.71429f),
-            presets = listOf(
-                HuSpot(0.54558f, 0.35714f, 0.60083f, 0.53280f),
-                HuSpot(0.61556f, 0.35714f, 0.67081f, 0.53280f),
-                HuSpot(0.68600f, 0.35714f, 0.74125f, 0.53280f),
-                HuSpot(0.54558f, 0.56571f, 0.60083f, 0.74000f),
-                HuSpot(0.61556f, 0.56571f, 0.67081f, 0.74000f),
-                HuSpot(0.68600f, 0.56571f, 0.74125f, 0.74000f)
-            ),
-            prev = HuSpot(0.76197f, 0.35714f, 0.87017f, 0.53280f),
-            next = HuSpot(0.76197f, 0.56571f, 0.87017f, 0.74000f),
-            power = HuSpot(0.86556f, 0.40514f, 0.96455f, 0.65429f),
-            knob = HuSpot(0.10221f, 0.44594f, 0.20626f, 0.70423f),
-            plate = HuSpot(0.79328f, 0.17429f, 0.93692f, 0.27291f),
-            unit = HuSpot(0.02762f, 0.06857f, 0.97238f, 0.93143f),
-            eject = HuSpot(0.05755f, 0.20526f, 0.09530f, 0.29326f)
-        ),
-        HuLayout(
-            label = "Size 3 - Car M",
-            imgW = 2172f, imgH = 996f,
-            on = R.drawable.headunit_c2_on, off = R.drawable.headunit_c2_off, mount = R.drawable.headunit_c2_mount,
-            black = false,
-            lcd = HuSpot(0.20810f, 0.35432f, 0.52486f, 0.71827f),
-            presets = listOf(
-                HuSpot(0.54558f, 0.35432f, 0.60083f, 0.53333f),
-                HuSpot(0.61556f, 0.35432f, 0.67081f, 0.53333f),
-                HuSpot(0.68600f, 0.35432f, 0.74125f, 0.53333f),
-                HuSpot(0.54558f, 0.56687f, 0.60083f, 0.74448f),
-                HuSpot(0.61556f, 0.56687f, 0.67081f, 0.74448f),
-                HuSpot(0.68600f, 0.56687f, 0.74125f, 0.74448f)
-            ),
-            prev = HuSpot(0.76197f, 0.35432f, 0.87017f, 0.53333f),
-            next = HuSpot(0.76197f, 0.56687f, 0.87017f, 0.74448f),
-            power = HuSpot(0.86556f, 0.42219f, 0.96455f, 0.64106f),
-            knob = HuSpot(0.10221f, 0.46265f, 0.20626f, 0.68956f),
-            plate = HuSpot(0.79328f, 0.16797f, 0.93692f, 0.26847f),
-            unit = HuSpot(0.02762f, 0.06024f, 0.97238f, 0.93956f),
-            eject = HuSpot(0.05755f, 0.20572f, 0.09530f, 0.28303f)
-        ),
-        HuLayout(
-            label = "Size 4 - Car L",
-            imgW = 2172f, imgH = 1086f,
-            on = R.drawable.headunit_c3_on, off = R.drawable.headunit_c3_off, mount = R.drawable.headunit_c3_mount,
-            black = false,
-            lcd = HuSpot(0.20810f, 0.35285f, 0.52486f, 0.72118f),
-            presets = listOf(
-                HuSpot(0.54558f, 0.35285f, 0.60083f, 0.53407f),
-                HuSpot(0.61556f, 0.35285f, 0.67081f, 0.53407f),
-                HuSpot(0.68600f, 0.35285f, 0.74125f, 0.53407f),
-                HuSpot(0.54558f, 0.56796f, 0.60083f, 0.74770f),
-                HuSpot(0.61556f, 0.56796f, 0.67081f, 0.74770f),
-                HuSpot(0.68600f, 0.56796f, 0.74125f, 0.74770f)
-            ),
-            prev = HuSpot(0.76197f, 0.35285f, 0.87017f, 0.53407f),
-            next = HuSpot(0.76197f, 0.56796f, 0.87017f, 0.74770f),
-            power = HuSpot(0.86556f, 0.43278f, 0.96455f, 0.63352f),
-            knob = HuSpot(0.10221f, 0.47311f, 0.20626f, 0.68122f),
-            plate = HuSpot(0.79328f, 0.16427f, 0.93692f, 0.26593f),
-            unit = HuSpot(0.02762f, 0.05525f, 0.97238f, 0.94512f),
-            eject = HuSpot(0.05755f, 0.20617f, 0.09530f, 0.27707f)
-        ),
-        HuLayout(
-            label = "Size 5 - Black surround",
+            label = "Size 2 - Black surround",
             imgW = 2172f, imgH = 724f,
             on = R.drawable.headunit_k_on, off = R.drawable.headunit_k_off, mount = R.drawable.headunit_k_mount,
             black = true,
@@ -136,32 +69,10 @@ object HuLayouts {
             prev = HuSpot(0.76197f, 0.36188f, 0.87017f, 0.53177f),
             next = HuSpot(0.76197f, 0.56354f, 0.87017f, 0.73204f),
             power = HuSpot(0.86556f, 0.37569f, 0.96455f, 0.67680f),
-            knob = HuSpot(0.10221f, 0.41713f, 0.20626f, 0.72928f),
+            knob = HuSpot(0.09784f, 0.38122f, 0.20189f, 0.69337f),
             plate = HuSpot(0.79328f, 0.18508f, 0.93692f, 0.28039f),
             unit = HuSpot(0.02762f, 0.08287f, 0.97238f, 0.91713f),
-            eject = HuSpot(0.05755f, 0.20442f, 0.09530f, 0.31077f)
-        ),
-        HuLayout(
-            label = "Size 6 - Black, controls left",
-            imgW = 2172f, imgH = 724f,
-            on = R.drawable.headunit_kf_on, off = R.drawable.headunit_kf_off, mount = R.drawable.headunit_kf_mount,
-            black = true,
-            lcd = HuSpot(0.47514f, 0.36188f, 0.79190f, 0.70718f),
-            presets = listOf(
-                HuSpot(0.25875f, 0.36188f, 0.31400f, 0.53177f),
-                HuSpot(0.32919f, 0.36188f, 0.38444f, 0.53177f),
-                HuSpot(0.39917f, 0.36188f, 0.45442f, 0.53177f),
-                HuSpot(0.25875f, 0.56354f, 0.31400f, 0.73204f),
-                HuSpot(0.32919f, 0.56354f, 0.38444f, 0.73204f),
-                HuSpot(0.39917f, 0.56354f, 0.45442f, 0.73204f)
-            ),
-            prev = HuSpot(0.12983f, 0.36188f, 0.23803f, 0.53177f),
-            next = HuSpot(0.12983f, 0.56354f, 0.23803f, 0.73204f),
-            power = HuSpot(0.03545f, 0.37569f, 0.13444f, 0.67680f),
-            knob = HuSpot(0.79374f, 0.41713f, 0.89779f, 0.72928f),
-            plate = HuSpot(0.06308f, 0.18508f, 0.20672f, 0.28039f),
-            unit = HuSpot(0.02762f, 0.08287f, 0.97238f, 0.91713f),
-            eject = HuSpot(0.90470f, 0.20442f, 0.94245f, 0.31077f)
+            eject = HuSpot(0.05157f, 0.20442f, 0.08932f, 0.31077f)
         )
     )
 

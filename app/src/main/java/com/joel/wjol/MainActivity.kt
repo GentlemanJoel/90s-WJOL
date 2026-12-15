@@ -213,11 +213,13 @@ fun WjolRadioApp(
         )
     }
 
-    // Faceplate size (1-4) and preset-key style, remembered between launches.
+    // Dash (0 = vinyl, 1 = black surround, the default) and preset-key style,
+    // remembered between launches. A size saved by an older version that no
+    // longer exists lands on the black surround.
     var fpSize by rememberSaveable {
         mutableStateOf(
             appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getInt(KEY_FP_SIZE, 0).coerceIn(0, HuLayouts.all.lastIndex)
+                .getInt(KEY_FP_SIZE, 1).coerceIn(0, HuLayouts.all.lastIndex)
         )
     }
     var fpAlpine by rememberSaveable {
@@ -395,6 +397,7 @@ fun WjolRadioApp(
     } // end drawn-theme layout
 
     if (showSetup) {
+        MaterialTheme(colorScheme = Pal90s.scheme) {
         SetupScreen(
             engine = engine,
             currentYear = year,
@@ -418,8 +421,10 @@ fun WjolRadioApp(
             },
             appVersion = appVersion,
             onDismiss = { showSetup = false },
-            bg = bg, panel = panel, text = text, accent = accent, muted = muted
+            bg = Pal90s.bgTop, panel = Pal90s.panel, text = Pal90s.white,
+            accent = Pal90s.yellow, muted = Pal90s.lavender
         )
+        }
     }
     } // Box
 }
@@ -754,7 +759,7 @@ fun SetupScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(bg)
+            .background(Pal90s.backdrop)
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
 
@@ -763,12 +768,7 @@ fun SetupScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "90s WJOL",
-                    color = text,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                SetupLogo()
                 Text(
                     text = "  |  Setup",
                     color = muted,
@@ -783,31 +783,33 @@ fun SetupScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                        .border(1.dp, Pal90s.teal.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                         .clickable {
                             Sfx.click(context)
                             Updater.onTap(context)
                         }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text(Updater.label(), color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(Updater.label(), color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(panel)
+                        .background(Pal90s.pink)
                         .clickable {
                             Sfx.click(context)
                             onDismiss()
                         }
                         .padding(horizontal = 18.dp, vertical = 10.dp)
                 ) {
-                    Text("CLOSE", color = accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("CLOSE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(3.dp))
+            StripeBar()
+            Spacer(Modifier.height(4.dp))
 
             // ---- Two columns: a narrow strip for the library and faceplate,
             // and everything audio stacked down one wide column. ----
@@ -848,31 +850,9 @@ fun SetupScreen(
 
                     Spacer(Modifier.height(14.dp))
                     Theme.choices.forEach { t ->
-                        val selected = t == theme
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 9.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF0F172A))
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) accent else Color(0xFF0F172A),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                                .clickable {
-                                    Sfx.click(context)
-                                    onThemeSelected(t)
-                                }
-                                .padding(vertical = 10.dp, horizontal = 10.dp)
-                        ) {
-                            Text(
-                                t.label,
-                                color = if (selected) accent else text,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1
-                            )
+                        SetupChip(t.label, t == theme) {
+                            Sfx.click(context)
+                            onThemeSelected(t)
                         }
                     }
 
@@ -883,58 +863,14 @@ fun SetupScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "Faceplate ID  F${Theme.choices.indexOf(theme) + 1}-S${fpSize + 1}-P${if (fpAlpine) "A" else "C"}",
-                        color = muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(8.dp))
                     HuLayouts.all.forEachIndexed { i, l ->
-                        val selected = i == fpSize
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 9.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF0F172A))
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) accent else Color(0xFF0F172A),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                                .clickable { Sfx.click(context); onFpSize(i) }
-                                .padding(vertical = 10.dp, horizontal = 10.dp)
-                        ) {
-                            Text(
-                                l.label,
-                                color = if (selected) accent else text,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1
-                            )
-                        }
+                        SetupChip(l.label, i == fpSize) { Sfx.click(context); onFpSize(i) }
                     }
                     listOf(false to "Presets: Classic", true to "Presets: Alpine glow").forEach { (alpine, label) ->
-                        val selected = fpAlpine == alpine
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 9.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF0F172A))
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) accent else Color(0xFF0F172A),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                                .clickable { Sfx.click(context); onFpAlpine(alpine) }
-                                .padding(vertical = 10.dp, horizontal = 10.dp)
-                        ) {
-                            Text(
-                                label,
-                                color = if (selected) accent else text,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1
-                            )
-                        }
+                        SetupChip(label, fpAlpine == alpine) { Sfx.click(context); onFpAlpine(alpine) }
                     }
                 }
 
@@ -1043,7 +979,7 @@ fun SetupScreen(
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
-                                                .background(if (custom) accent else Color(0xFF1E293B))
+                                                .background(if (custom) accent else Pal90s.chipOff)
                                                 .clickable {
                                                     val v = !custom
                                                     loFiStationCustom[i] = v
@@ -1123,7 +1059,7 @@ fun SetupScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (hasFolder) accent else Color(0xFF1E293B))
+                                .background(if (hasFolder) accent else Pal90s.chipOff)
                                 .clickable(enabled = hasFolder) {
                                     Sfx.click(context)
                                     if (playingCommercial != null) stopPreview() else openCommercialPicker()
@@ -1202,7 +1138,7 @@ fun SetupScreen(
                                     modifier = Modifier
                                         .size(32.dp, 28.dp)
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selected) accent else Color(0xFF1E293B))
+                                        .background(if (selected) accent else Pal90s.chipOff)
                                         .clickable {
                                             Sfx.click(context)
                                             commMaxConsec = n
@@ -1237,6 +1173,7 @@ fun SectionPanel(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(panel)
+            .memphisConfetti()
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .verticalScroll(rememberScrollState()),
         content = content
@@ -1251,10 +1188,10 @@ fun SectionPanel(
  * without scrolling. Pass [onExpandToggle] to make the header collapse the
  * card as well (independent of the switch), for tight screens.
  */
-// Header strip stays the app's deep navy; the dropped-down body is a shade
-// lighter, so the card reads as two tones instead of one flat block.
-private val SUBCARD_HEADER = Color(0xFF0F172A)
-private val SUBCARD_BODY = Color(0xFF18222E)
+// Header strip is the icon's banner purple; the dropped-down body is a shade
+// darker, so the card reads as two tones instead of one flat block.
+private val SUBCARD_HEADER = Pal90s.cardHead
+private val SUBCARD_BODY = Pal90s.cardBody
 
 @Composable
 fun SubCard(
@@ -1271,7 +1208,7 @@ fun SubCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, accent.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+            .border(1.dp, Pal90s.violet.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
     ) {
         Row(
             modifier = Modifier
@@ -1300,10 +1237,7 @@ fun SubCard(
                 Switch(
                     checked = checked,
                     onCheckedChange = onCheckedChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.Black,
-                        checkedTrackColor = accent
-                    )
+                    colors = setupSwitchColors()
                 )
             }
             if (onExpandToggle != null) {
@@ -1344,8 +1278,8 @@ fun YearDropdown(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFF0F172A))
-                .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                .background(Pal90s.chip)
+                .border(1.dp, Pal90s.teal.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
                 .clickable { expanded = true }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1390,8 +1324,8 @@ fun BrandedMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         modifier = Modifier
-            .background(Color(0xFF1E293B))
-            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.35f), RoundedCornerShape(6.dp)),
+            .background(Pal90s.panel)
+            .border(1.dp, Pal90s.pink.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
         content = content
     )
 }
@@ -1423,7 +1357,7 @@ fun FxToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = accent)
+            colors = setupSwitchColors()
         )
     }
 }
@@ -1470,7 +1404,7 @@ fun LabeledSlider(
             enabled = enabled,
             valueRange = valueRange,
             steps = steps,
-            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+            colors = setupSliderColors(),
             modifier = Modifier.fillMaxWidth().height(SLIDER_HEIGHT)
         )
     }
@@ -1505,7 +1439,7 @@ fun LabeledRangeSlider(
             onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             steps = steps,
-            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+            colors = setupSliderColors(),
             modifier = Modifier.fillMaxWidth().height(SLIDER_HEIGHT)
         )
     }

@@ -195,9 +195,7 @@ fun HeadUnitFaceplate(
             .clipToBounds()
             .background(if (layout.black) Color.Black else Color(0xFF15171A))
     ) {
-        // Fit to width: the picture keeps its shape. The taller car sizes can
-        // be a little taller than the screen; they are centred, and what gets
-        // trimmed is only the vinyl margin above and below the unit.
+        // Fit to width: the picture keeps its shape and is centred vertically.
         val drawnW: Dp = maxWidth
         val drawnH: Dp = maxWidth * (layout.imgH / layout.imgW)
         val top: Dp = (maxHeight - drawnH) / 2
@@ -401,7 +399,7 @@ fun HeadUnitFaceplate(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = with(LocalDensity.current) {
-                            (drawnH * layout.plate.h * 0.80f).toSp()
+                            (drawnH * layout.plate.h * 0.66f).toSp()
                         },
                         maxLines = 1,
                         softWrap = false

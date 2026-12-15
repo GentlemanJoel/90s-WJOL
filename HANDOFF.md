@@ -1,9 +1,18 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.9.0** (versionCode 17). 2.8.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.10.0** (versionCode 18). 2.9.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Knob and slider realigned, one dash choice, smaller plate text, 90s Setup (2.10.0)
+
+- **Settings knob** moved up 26 px so its center lines up with the glass and the power button (same size as the power button). The brushed plate underneath was rebuilt where the knob used to sit. Hotspot: `knob = (212.5, 276, 438.5, 502)` px.
+- **Volume slider** groove is thinner (114 -> 70 px) and centered under the eject key, which leaves clear space between it and the knob.
+- **Plate text** "90s WJOL" is 0.66 of the plate height (was 0.80), so it sits in the window with room around it.
+- **Faceplate sizes dropped:** the car sizes (2-4) and the flipped layout (6) are gone. Two dash choices remain: **Size 1 - Vinyl dash** (index 0) and **Size 2 - Black surround** (index 1, the new default). A size saved by an older version is clamped, so anyone who was on size 5 or 6 lands on the black surround with the original layout. Deleted pictures: `headunit_c1..c3_*.webp`, `headunit_kf_*.webp`.
+- **Setup restyled in a 90s palette** taken from the icon: near-black violet ground, banner-purple cards, yellow primary buttons, pink selection borders and switch tracks, teal for the update button and the Faceplate ID, italic "90s WJOL" header with drop shadows, a yellow-pink-teal stripe under the header, faint Memphis confetti in the lower right of each panel. All of it lives in the new `SetupTheme.kt` (`Pal90s`); Setup is wrapped in its own `MaterialTheme(Pal90s.scheme)`, so the faceplates and the drawn themes are untouched.
+- **CI safety branch:** the workflow now also builds pushes to a `dev` branch, but only `main` publishes a Release (`if: github.ref == 'refs/heads/main'` on the publish step). Work in progress can be compile-checked without reaching the in-app updater.
 
 ### Off-state fix, eject key on the plate, solid black, one-piece eject, icon (2.9.0)
 
@@ -367,8 +376,9 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `AudioEffects.kt` | Static, Lo-Fi, Bass/Treble and commercial-boost DSP + every effect setting. |
 | `Updater.kt` | In-app update check, download and install (GitHub Releases). |
 | `Sfx.kt` | One-shot SoundPool wrapper - click, crackle, station blip, latch, eject. |
-| `HuLayouts.kt` | **New (2.7.0), generated.** Faceplate sizes: pictures plus control positions. |
-| `res/drawable-nodpi/headunit_off.webp`, `headunit_c1..c3_*.webp` | **New (2.7.0).** Baked powered-off picture; car-size on/off/mount pictures. |
+| `HuLayouts.kt` | **New (2.7.0), generated.** Dash choices (vinyl / black): pictures plus control positions. |
+| `SetupTheme.kt` | **New (2.10.0).** Setup's 90s palette (`Pal90s`), header logo, stripe, chips, slider/switch colors, confetti. |
+| `res/drawable-nodpi/headunit_off.webp`, `headunit_k_*.webp` | Baked powered-off picture; black-surround on/off/mount pictures. (The car-size `c1..c3` and flipped `kf` pictures were deleted in 2.10.0.) |
 | `res/raw/sfx_latch.wav`, `sfx_eject.wav` | **New (2.7.0).** Synthesized. |
 | `tools/build_faceplates.py`, `tools/synth_sfx.py` | **New (2.7.0).** Regenerate the pictures/layout and the sounds. |
 | `res/raw/silence_loop.ogg` | **New.** 10s of silence (5 KB) the hidden station loops under its static. |
@@ -392,7 +402,9 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 
 ## Open backlog
 0. ~~In-app updater~~ - done in 2.6.0 (needs a public repo).
-0b. ~~Car-mode faceplate~~ - sizes 2-4 judged too chunky; Joel prefers size 1 geometry. 2.8.0 adds sizes 5 (black surround) and 6 (flipped); sizes can be re-tuned (`build_faceplates.py`, `s` values).
+0b. ~~Car-mode faceplate~~ - sizes 2-4 judged too chunky; 2.8.0 added a black surround and a flipped layout. In 2.10.0 Joel chose the black surround with the original (unflipped) layout; the other sizes were removed.
+0e. **Planned 2.11.0 - new 90s faceplates** (Joel, Dec 14): more faceplate designs from popular 90s brands and styles, all on the same black surround, each with an original fake company name, its own accent color, extra buttons where they make sense (LOUD, MONO, EQ presets, DISP, ILLUM, P.SCAN, BAND), a cassette-deck version, a tall double-DIN version, and an advanced Pioneer-style one with a low-resolution graphic display. Picked in Setup with thumbnails.
+0f. **Planned 2.12.0 - 6-disc CD changer** (Joel, Dec 14): a dedicated changer faceplate. Six discs, one per preset key 1-6. Albums come from a `CDs` folder inside the song folder, one subfolder per album, and Setup assigns an album to each slot. The radio stays reachable (source switch). CD audio is cleaner than radio (no static); an optional scratch/skip effect for a damaged disc is configured with sliders like the static ones. Track up/down is allowed in CD mode (an explicit exception to the old "no song skip" rule).
 0c. ~~Launcher icon crops the logo~~ - 2.8.0 was still cut off (its crop clipped the "9"); redone in 2.9.0 with the full art. Joel to confirm.
 0d. S22 mirroring notes: Screen2Auto/AA Mirror were reinstalled with KingInstaller + Shizuku and now work; touch needs Screen2Auto > Other settings > Alternative touch profile 3 (Honor/Asus). Share "Entire screen", not a single app.
 1. Confirm Android Auto in the Traverse (the build is green and installs; in-car behavior still unconfirmed).
@@ -412,6 +424,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
    pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.10.0: the new knob/slider pictures and the 90s Setup were checked as images and by a syntax-only parse; the compile is the GitHub Actions run. Nothing has been seen on a phone. Setup's added stripe replaces 3 dp of header spacing (total header height unchanged) - check the four collapsed cards still fit on the S22 without scrolling.
 - 2.9.0: pictures checked as images only; the one-layer eject animation and the new key positions have not been seen on a phone. Car sizes 2-4 show a faint column seam in the metal beside the eject key (the column is warped separately).
 - 2.7.0 is NOT compiled - the build sandbox has no Android SDK, so unlike earlier versions this was only read through, not type-checked. Expect to look at the first GitHub Actions run. Riskiest bits: `HeadUnit.kt` (oversized picture via `wrapContentSize(unbounded = true)`) and the generated `HuLayouts.kt`.
 - The three new sounds have not been heard on a phone speaker.
@@ -473,7 +486,8 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - Dial numbers and call letters are cosmetic. `folder` is the only field that
   touches disk, so the dial can be renumbered freely.
 - The Android Auto tiles are static PNGs. Any change to a station's number or genre means redrawing `station_tile_N.png`.
-- Updates ship as GitHub Releases (`v<versionName>`) so the app can find them; the repo is public on purpose.
+- Updates ship as GitHub Releases (`v<versionName>`) so the app can find them; the repo is public on purpose. Only pushes to `main` publish; push work in progress to `dev` to compile-check it.
+- Setup has its own palette (`Pal90s` in `SetupTheme.kt`) and Material theme; it is a deliberate 90s look, separate from the Sagan Slate rule that applies to the PC apps.
 - Media IDs: `root`, `stations`, `years`, `station:<0-5>[@year]`, `year:<1990-1999>`, `setup`.
 - Debug build (`assembleDebug`) signed with the shared keystore via secrets `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keystore lives at `C:\Users\Joel\.androidkeys\shared-release.jks`, alias `shared`.
 - Sideloaded, so Android Auto needs **Developer settings → Unknown sources** on the phone.

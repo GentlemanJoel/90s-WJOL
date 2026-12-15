@@ -2,7 +2,8 @@ name: Build 90s WJOL APK
 
 on:
   push:
-    branches: [ main ]
+    # main publishes a Release; dev only compiles (work-in-progress check).
+    branches: [ main, dev ]
   workflow_dispatch: {}
 
 permissions:
@@ -73,6 +74,7 @@ jobs:
       # The in-app updater reads the latest Release, so every build publishes one.
       # Re-running the same version just replaces the attached APK.
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

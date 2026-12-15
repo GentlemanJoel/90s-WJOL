@@ -1,4 +1,4 @@
-"""Builds the faceplate pictures (v2.9.0).
+"""Builds the faceplate pictures (v2.10.0).
 
 Input : the v2.5/2.6 headunit_on / headunit_off_mount webp files (2172 x 724)
 Output: edited classic picture, a baked "powered off" picture with every green
@@ -18,6 +18,7 @@ os.makedirs(OUT, exist_ok=True)
 on = np.array(Image.open(SRC_ON).convert('RGB')).astype(np.float32)
 mount = np.array(Image.open(SRC_MOUNT).convert('RGB')).astype(np.float32)
 H0, W0 = on.shape[:2]
+ORIG = on.copy()                                      # untouched source
 
 # ---------------------------------------------------------------- left column
 # slot interior x 117..216. v2.9: the groove is shortened so it holds only the
@@ -67,10 +68,60 @@ ImageDraw.Draw(cm).rounded_rectangle((1, 0, 106, CAP * 2 - 1), radius=11, fill=2
 cm = np.array(cm.filter(ImageFilter.GaussianBlur(0.8))).astype(np.float32)[:CAP, :, None] / 255
 on[YG:YG + CAP, FX0:FX1] = on[YG:YG + CAP, FX0:FX1] * (1 - cm) + cap * cm
 
-# eject key: a copy of a preset key (with its dark well), on the plate, with a shadow
-KEY = (125, 148, 207, 225)
+# ---------------------------------------------------------------- left section (v2.10)
+# The knob moves up to the power button's height, the groove gets narrower so
+# there is plate between it and the knob, and the eject key sits centred over
+# the groove. Everything they leave behind is re-surfaced with brushed plate.
+GROOVE = on[250:507, 112:226].copy()                  # 2.9 groove (cap, slider, bottom)
+
+KNOB_C0, KNOB_R = (325.5, 415.0), 113.0               # knob in the source picture
+KNOB_C1 = (325.5, 389.0)                              # same height as the power button
+
+# 1) clean plate over the whole left section
+E = Image.new('L', (W0, H0), 0)
+de = ImageDraw.Draw(E)
+de.rectangle((104, 134, 234, 514), fill=255)          # old groove, key and rims
+de.ellipse((KNOB_C0[0] - 152, KNOB_C0[1] - 152, KNOB_C0[0] + 152, KNOB_C0[1] + 152), fill=255)
+E = np.array(E).astype(np.float32) / 255
+PLATE = np.zeros((H0, W0), np.float32)
+PLATE[118:537, 93:439] = 1
+PLATE[:238, 257:] = 0                                 # CD slot and its bevel
+PLATE[249:, 437:] = 0                                 # LCD frame
+E = E * PLATE
+LUM = ORIG.mean(2)
+CLEAN = ((LUM > 46) & (LUM < 150)).astype(np.float32)
+V = PLATE * (1 - E) * cv2.erode(CLEAN, np.ones((3, 3), np.uint8))   # plate we can trust (no shadows, specks)
+num = cv2.GaussianBlur(on * V[..., None], (0, 0), 24)
+den = cv2.GaussianBlur(V, (0, 0), 24)[..., None]
+field = num / np.maximum(den, 1e-3)                   # smooth brightness of the plate
+bandA = on[121:136, 262:1262]                         # two clean bands of real plate
+bandB = on[237:255, 262:1262]
+T = np.concatenate([bandA, bandA[::-1], bandB, bandB[::-1]], 0)
+D = T - cv2.GaussianBlur(T, (0, 0), 5)                # just the brushing and the specks
+fill = field.copy()
+rng = np.random.default_rng(7)
+offs = {}
+for r in range(110, 545):
+    cyc = r // T.shape[0]
+    if cyc not in offs:
+        offs[cyc] = int(rng.integers(0, 1000 - 362))
+    fill[r, 90:452] += D[r % T.shape[0], offs[cyc]:offs[cyc] + 362]
+E_soft = cv2.GaussianBlur(E, (0, 0), 2.0)[..., None] * PLATE[..., None]
+on = on * (1 - E_soft) + fill * E_soft
+
+# 2) the groove, narrower (114 -> 70 px incl. rims), centred between rim and knob
+GW, GX0 = 70, 118
+g = cv2.resize(GROOVE, (GW, GROOVE.shape[0]), interpolation=cv2.INTER_AREA)
+gm = Image.new('L', (114, GROOVE.shape[0]), 0)
+ImageDraw.Draw(gm).rounded_rectangle((1, 2, 106, GROOVE.shape[0] - 2), radius=11, fill=255)
+gm = cv2.resize(np.array(gm).astype(np.float32) / 255, (GW, GROOVE.shape[0]), interpolation=cv2.INTER_AREA)
+gm = cv2.GaussianBlur(gm, (0, 0), 0.6)[..., None]
+on[250:507, GX0:GX0 + GW] = on[250:507, GX0:GX0 + GW] * (1 - gm) + g * gm
+
+# 3) eject key, centred over the groove, with a shadow on the plate
+KEY = (112, 148, 194, 225)
 kw, kh = KEY[2] - KEY[0], KEY[3] - KEY[1]
-src_key = on[256:384, 1181:1318]
+src_key = ORIG[256:384, 1181:1318]
 key = cv2.resize(src_key, (kw, kh), interpolation=cv2.INTER_AREA)
 sh = Image.new('L', (W0, H0), 0)
 ImageDraw.Draw(sh).rounded_rectangle((KEY[0] - 1, KEY[1] + 3, KEY[2] + 1, KEY[3] + 5), radius=12, fill=255)
@@ -81,6 +132,24 @@ ImageDraw.Draw(mask).rounded_rectangle((0, 0, kw - 1, kh - 1), radius=10, fill=2
 mask = np.array(mask.filter(ImageFilter.GaussianBlur(0.9))).astype(np.float32)[..., None] / 255
 region = on[KEY[1]:KEY[3], KEY[0]:KEY[2]]
 on[KEY[1]:KEY[3], KEY[0]:KEY[2]] = region * (1 - mask) + key * mask
+
+# 4) the knob, moved up 26 px, with a soft shadow under it
+cx0, cy0 = KNOB_C0
+dyk = int(round(KNOB_C1[1] - cy0))
+pr = int(KNOB_R + 6)
+px0, py0 = int(cx0) - pr, int(cy0) - pr
+patch = ORIG[py0:py0 + 2 * pr, px0:px0 + 2 * pr]
+km = Image.new('L', (2 * pr, 2 * pr), 0)
+ImageDraw.Draw(km).ellipse((cx0 - px0 - KNOB_R - 1.5, cy0 - py0 - KNOB_R - 1.5,
+                            cx0 - px0 + KNOB_R + 1.5, cy0 - py0 + KNOB_R + 1.5), fill=255)
+km = np.array(km.filter(ImageFilter.GaussianBlur(1.2))).astype(np.float32)[..., None] / 255
+ks = Image.new('L', (W0, H0), 0)
+ImageDraw.Draw(ks).ellipse((cx0 - KNOB_R + 4, cy0 + dyk - KNOB_R + 10,
+                            cx0 + KNOB_R - 4, cy0 + dyk + KNOB_R + 8), fill=255)
+ks = np.array(ks.filter(ImageFilter.GaussianBlur(9))).astype(np.float32)[..., None] / 255
+on = on * (1 - 0.38 * ks)
+ty0 = py0 + dyk
+on[ty0:ty0 + 2 * pr, px0:px0 + 2 * pr] = on[ty0:ty0 + 2 * pr, px0:px0 + 2 * pr] * (1 - km) + patch * km
 
 # eject glyph, drawn in the same green as the seek arrows
 def draw_eject(img, cx, cy):
@@ -97,8 +166,8 @@ on = draw_eject(on, (KEY[0] + KEY[2]) // 2, (KEY[1] + KEY[3]) // 2 + 1)
 
 # ---------------------------------------------------------------- off picture
 REGIONS = {
-    'slider': (117, 140, 216, 505),
-    'knob':   (210, 295, 445, 535),
+    'slider': (108, 140, 198, 507),
+    'knob':   (205, 266, 445, 512),
     'prev':   (1647, 270, 1880, 382),
     'next':   (1647, 402, 1880, 514),
     'power':  (1884, 258, 2122, 522),
@@ -183,8 +252,8 @@ def U(y, s):
 
 # protected zones: x range, protected source rows, anchor rows where it rejoins the uniform stretch
 ZONES = {
-    'key':   dict(x=(112, 226),  p=(148, 225), ya=140, yb=505, tile=False),
-    'knob':  dict(x=(216, 440),  p=(302, 524), ya=240, yb=544, tile=True, mt=14, mb=4),
+    'key':   dict(x=(106, 200),  p=(148, 225), ya=140, yb=505, tile=False),
+    'knob':  dict(x=(204, 442),  p=(276, 502), ya=240, yb=544, tile=True, mt=14, mb=4),
     'power': dict(x=(1883, 2125), p=(258, 522), ya=212, yb=545, tile=True, mt=10, mb=4),
 }
 
@@ -255,7 +324,7 @@ SPOTS = {
     'prev':   (1655, 262, 1890, 385),
     'next':   (1655, 408, 1890, 530),
     'power':  (1880, 272, 2095, 490),
-    'knob':   (222, 302, 448, 528),
+    'knob':   (212.5, 276, 438.5, 502),
     'plate':  (1723, 134, 2035, 203),
     'unit':   (60, 60, 2112, 664),
     'eject':  KEY,
