@@ -431,14 +431,31 @@ fun ModelFaceplate(
                     drawImage(baseImg, dstSize = dst, filterQuality = FilterQuality.Medium)
                     val a = litAlpha
                     if (a > 0.01f) {
+                        val hazy = FpStyle.isHazy(model.id)
                         drawImage(
                             litImg,
                             dstSize = dst,
-                            alpha = a,
+                            alpha = if (hazy) a * 0.8f else a,
                             colorFilter = ColorFilter.tint(tint, BlendMode.Modulate),
                             blendMode = BlendMode.Plus,
                             filterQuality = FilterQuality.Medium
                         )
+                        if (hazy) {
+                            // Aged backlight: the same light bleeds outward in two soft halos.
+                            for ((grow, k) in listOf(0.016f to 0.30f, 0.04f to 0.16f)) {
+                                val gw = (dst.width * grow).roundToInt()
+                                val gh = (dst.height * grow).roundToInt()
+                                drawImage(
+                                    litImg,
+                                    dstOffset = androidx.compose.ui.unit.IntOffset(-gw, -gh),
+                                    dstSize = IntSize(dst.width + 2 * gw, dst.height + 2 * gh),
+                                    alpha = a * k,
+                                    colorFilter = ColorFilter.tint(tint, BlendMode.Modulate),
+                                    blendMode = BlendMode.Plus,
+                                    filterQuality = FilterQuality.Low
+                                )
+                            }
+                        }
                     }
                 }
 

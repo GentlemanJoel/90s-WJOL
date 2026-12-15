@@ -1,9 +1,16 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.13.1** (versionCode 22). 2.13.0, 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.14.0** (versionCode 23). 2.13.1, 2.13.0, 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Setup/gallery/engine pass, session 1 of the faceplate program (2.14.0)
+- **Gallery** (`FaceplateGallery.kt`): three collapsible sections: Radio units (original unit), CD changers (SONARA), Home receivers (KORVAN, ZENTRIX, AURALINE, KYOTEX, DELCOR). Subtle 1 dp divider between sections. Teal back button is now a small back arrow. **Surround** is a compact dropdown next to the title. Tap-zone order = flat Radio, CD, Home order.
+- **HALOTEK removed** (FpModels regenerated with 6 models, `fpm_halotek_*` drawables deleted; `tools/faceplates/models/halotek.py` kept). A saved "halotek" falls back to the original unit.
+- **Setup**: background of dimmed Saved-by-the-Bell shapes (`bellBackdrop` in `SetupTheme.kt`, on the root and on SectionPanels). Header: pink back arrow at far left (replaces CLOSE), logo, then Setup / version / Check for update spread out with thin vertical dividers (`HeaderDivider`).
+- **Engine hooks for the art sessions**: `FpStyle.HAZY` (empty set now; hazy ids get a softer, blooming backlight in `ModelFaceplate.kt`); `peeled_sticker()` in `fpkit.py` (crooked paper 90s WJOL sticker with a peeled corner). Any key can be the SETUP key per model spec.
+- **Session plan**: S2 Consolidated CAE-200, General Vehicle GVS-410, Allentown AX-7290, Kenvox KX-1430 (Opus 5.5 high); S3 Kenvox KC-986, Sonavox SX-370, Allentown AV-7843, Tensonic JX-1100; S4 flip-down SX-550 (Fable 5.2 or Opus); S5 Kenvox XB-11, Zentrix ZX-8650, tall double-DINs. Names Allentown/Tensonic/Denmark are my reading of Joel's picks; unconfirmed.
 
 ### 2.13.1 bug fix
 - After switching faceplates, touch boxes kept the old model's key actions (Compose reused the boxes by position, so the key at the same list index fired the old model's function; e.g. EJECT opened Setup). Touch targets and levers in `ModelFaceplate.kt` are now wrapped in `key(model.id)`.
@@ -500,6 +507,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
    pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.14.0 untested on a phone: new Setup header spacing, bellBackdrop legibility, collapsible gallery, HALOTEK fallback.
 - 2.13.0: CI compile only, **nothing seen on a phone**. Risks: the tap-zone strip height on each faceplate and on the original unit (may overlap the lowest keys on some screens; the minimum is 34 dp), the surround overlay's rounded hole against each picture (a 1-2 px seam is possible), the Dash panel buttons' spacing on narrow bands, the knob-shadow repair on the original unit (clone patch, check the brushed grain), the DELCOR uneven glow, and the "90s WJOL" row text on SEG7 and LCD7 glass (they may not show a message row at all).
 - 2.12.0: CI compile only, **nothing heard or seen on a phone**. Risks: the CD changer end to end (SAF album listing, track order, resume), the scratched-disc sound (event loudness, skip loop length), search snippets (140 ms ticks may feel choppy), the VFD layout (checked by eye only, not simulated), Android Auto CD tab, source switch while a station is loading. The SONARA key `SRC` only works while the unit is on. A disc with no album shows NO DISC.
 - 2.11.0: compile-checked by GitHub Actions only. **Nothing has been seen or heard on a phone.** Layouts were checked with a Python port of the display code (`tools/faceplates/sim_display.py`), not the real renderer. Riskiest bits: touch boxes lining up with the pictured keys on each model (and on the double-DIN, which is centered and height-limited), the spectrum scaling (floor -72 dB, 52 dB range, +3 dB/octave tilt are guesses), reel speed, the LOUD/EQ presets by ear, and Setup's tile list (six tiles, thumbnails are `FillWidth`, so the tall KYOTEX tile is taller). Display text that is longer than its slot shrinks (call letters, genre); the hidden station's long name falls back to its call letters.

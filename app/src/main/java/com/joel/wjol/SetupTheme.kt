@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -259,4 +260,64 @@ fun Modifier.memphisConfetti(): Modifier = this.drawBehind {
     val py = h - 18f * u
     drawLine(Pal90s.teal.copy(alpha = 0.34f), Offset(px - 5f * u, py), Offset(px + 5f * u, py), line)
     drawLine(Pal90s.teal.copy(alpha = 0.34f), Offset(px, py - 5f * u), Offset(px, py + 5f * u), line)
+}
+
+/**
+ * A field of Saved-by-the-Bell style shapes (triangles, squiggles, bolts, rings,
+ * plus signs, dots, squares) scattered over the whole area, dim enough to stay
+ * behind the controls. One shape per jittered grid cell, seeded so it never
+ * moves. Drawn once per size change; nothing animates.
+ */
+fun Modifier.bellBackdrop(seed: Int = 1, cell: Float = 62f, strength: Float = 1f): Modifier = this.drawBehind {
+    val u = 1.dp.toPx()
+    val rnd = java.util.Random(seed.toLong() * 7919L)
+    val cols = (size.width / (cell * u)).toInt() + 1
+    val rows = (size.height / (cell * u)).toInt() + 1
+    val palette = listOf(Pal90s.teal, Pal90s.pink, Pal90s.yellow, Pal90s.violet, Pal90s.lavender)
+    for (gy in 0 until rows) for (gx in 0 until cols) {
+        val cx = (gx + 0.2f + rnd.nextFloat() * 0.6f) * cell * u
+        val cy = (gy + 0.2f + rnd.nextFloat() * 0.6f) * cell * u
+        val kind = rnd.nextInt(8)
+        val col = palette[rnd.nextInt(palette.size)].copy(alpha = (0.10f + rnd.nextFloat() * 0.07f) * strength)
+        val ang = rnd.nextFloat() * 360f
+        val s = (9f + rnd.nextFloat() * 9f) * u
+        val line = 2.2f * u
+        rotate(ang, Offset(cx, cy)) {
+            when (kind) {
+                0 -> { // triangle outline
+                    val p = Path()
+                    p.moveTo(cx, cy - s); p.lineTo(cx + s * 0.9f, cy + s * 0.7f); p.lineTo(cx - s * 0.9f, cy + s * 0.7f); p.close()
+                    drawPath(p, col, style = Stroke(width = line))
+                }
+                1 -> { // squiggle
+                    val p = Path()
+                    p.moveTo(cx - s * 1.4f, cy)
+                    for (i in 1..6) p.lineTo(cx - s * 1.4f + i * s * 0.47f, cy + (if (i % 2 == 1) -s * 0.45f else 0f))
+                    drawPath(p, col, style = Stroke(width = line))
+                }
+                2 -> { // lightning bolt
+                    val p = Path()
+                    p.moveTo(cx + s * 0.3f, cy - s); p.lineTo(cx - s * 0.5f, cy + s * 0.1f); p.lineTo(cx, cy + s * 0.1f)
+                    p.lineTo(cx - s * 0.3f, cy + s); p.lineTo(cx + s * 0.6f, cy - s * 0.2f); p.lineTo(cx + s * 0.1f, cy - s * 0.2f); p.close()
+                    drawPath(p, col)
+                }
+                3 -> drawCircle(col, s * 0.8f, Offset(cx, cy), style = Stroke(width = line))   // ring
+                4 -> drawCircle(col, s * 0.4f, Offset(cx, cy))                                  // dot
+                5 -> { // plus
+                    drawLine(col, Offset(cx - s * 0.6f, cy), Offset(cx + s * 0.6f, cy), line)
+                    drawLine(col, Offset(cx, cy - s * 0.6f), Offset(cx, cy + s * 0.6f), line)
+                }
+                6 -> drawRect(col, Offset(cx - s * 0.6f, cy - s * 0.6f), androidx.compose.ui.geometry.Size(s * 1.2f, s * 1.2f), style = Stroke(width = line)) // square
+                else -> { // half moon arc
+                    drawArc(col, 0f, 180f, false, Offset(cx - s, cy - s * 0.5f), androidx.compose.ui.geometry.Size(s * 2f, s * 1.4f), style = Stroke(width = line))
+                }
+            }
+        }
+    }
+}
+
+/** Thin vertical divider used between the header sections. */
+@Composable
+fun HeaderDivider() {
+    Box(Modifier.width(1.dp).height(20.dp).background(Pal90s.violetDeep))
 }

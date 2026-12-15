@@ -573,3 +573,48 @@ def wjol_badge(c, cx, cy, w=150, h=34, *, body=(0.05, 0.05, 0.06), edge=(0.55, 0
         kw = dict(layer=layer, gain=lit_gain, halo=3) if layer == 'lit' else {}
         c.text('90s', x0, cy, 'audiowide-400.ttf', size, k1, anchor='lm', tracking=1, skew=0.10, **kw)
         c.text('WJOL', x0 + tw1 + gap, cy, 'audiowide-400.ttf', size, k2, anchor='lm', tracking=1, skew=0.10, **kw)
+
+
+def peeled_sticker(c, cx, cy, w=300, h=96, angle=-5.0, *, paper=(0.93, 0.92, 0.86), c1=(0.85, 0.1, 0.45),
+                   c2=(0.1, 0.35, 0.65), curl=0.22):
+    """Crooked paper '90s WJOL' sticker with a peeled (curled) bottom-right corner and a soft shadow.
+    Drawn into c.rgb only (a sticker does not glow). angle in degrees, negative = counterclockwise."""
+    S = 3
+    pad = 30
+    W, H = int((w + pad * 2) * S), int((h + pad * 2) * S)
+    img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = pad * S, pad * S, (pad + w) * S, (pad + h) * S
+    k = int(curl * min(w, h) * S)
+    pc = tuple(int(v * 255) for v in paper)
+    d.rounded_rectangle((x0, y0, x1, y1), radius=int(h * 0.12 * S), fill=pc + (255,))
+    # peeled corner: cut triangle, then draw the folded-back flap (lighter, shadowed)
+    d.polygon([(x1 - k, y1), (x1 + 2, y1 + 2), (x1 + 2, y1 - k)], fill=(0, 0, 0, 0))
+    d.polygon([(x1 - k, y1), (x1, y1 - k), (x1 - k * 0.15, y1 - k * 0.15)], fill=(214, 211, 200, 255))
+    d.line([(x1 - k, y1), (x1, y1 - k)], fill=(150, 148, 140, 255), width=max(1, S))
+    fnt = font('audiowide-400.ttf', int(h * 0.40 * S))
+    t1, t2 = '90s', 'WJOL'
+    gap = int(h * 0.2 * S)
+    w1 = d.textlength(t1, font=fnt)
+    w2 = d.textlength(t2, font=fnt)
+    tx = (W - (w1 + gap + w2)) / 2
+    ty = H / 2
+    d.text((tx, ty), t1, font=fnt, fill=tuple(int(v * 255) for v in c1) + (255,), anchor='lm')
+    d.text((tx + w1 + gap, ty), t2, font=fnt, fill=tuple(int(v * 255) for v in c2) + (255,), anchor='lm')
+    img = img.rotate(-angle, resample=Image.BICUBIC, expand=True)
+    img = img.resize((img.width // S, img.height // S), Image.LANCZOS)
+    a = np.asarray(img, np.float32) / 255.0
+    rgb, al = a[..., :3], a[..., 3]
+    sh = cv2.GaussianBlur(al, (0, 0), 3.0) * 0.55
+    ox, oy = int(cx - img.width / 2), int(cy - img.height / 2)
+    y_a, x_a = max(0, oy), max(0, ox)
+    y_b, x_b = min(c.h, oy + img.height), min(c.w, ox + img.width)
+    if y_b <= y_a or x_b <= x_a:
+        return
+    sy, sx = y_a - oy, x_a - ox
+    hh, ww = y_b - y_a, x_b - x_a
+    dst = c.rgb[y_a:y_b, x_a:x_b]
+    sm = np.roll(np.roll(sh, 3, 0), 3, 1)[sy:sy + hh, sx:sx + ww]
+    dst *= (1 - sm)[..., None]
+    A = al[sy:sy + hh, sx:sx + ww][..., None]
+    dst[:] = dst * (1 - A) + rgb[sy:sy + hh, sx:sx + ww] * A

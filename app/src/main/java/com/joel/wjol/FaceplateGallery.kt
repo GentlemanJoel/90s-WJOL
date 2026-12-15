@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,20 +37,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** One faceplate in gallery order. id "" is the original 90s WJOL unit. */
-class GalleryEntry(val id: String, val brand: String, val model: String, val thumb: Int)
+class GalleryEntry(val id: String, val brand: String, val model: String, val thumb: Int, val section: String)
 
 object FpGallery {
-    /** Gallery order. The hidden tap zones follow this same order. */
+    const val RADIO = "Radio units"
+    const val CD = "CD changers"
+    const val HOME = "Home receivers"
+    val sections = listOf(RADIO, CD, HOME)
+
+    /** Gallery order (sections top to bottom). The hidden tap zones follow this same order. */
     val entries: List<GalleryEntry> by lazy {
-        listOf(GalleryEntry("", "90s WJOL", "ORIGINAL UNIT", R.drawable.headunit_k_on)) +
-            FpModels.all.map { GalleryEntry(it.id, it.brand, it.model, it.thumb) }
+        val all = FpModels.all.map {
+            GalleryEntry(it.id, it.brand, it.model, it.thumb, if (it.id == CD_FACEPLATE_ID) CD else HOME)
+        }
+        listOf(GalleryEntry("", "90s WJOL", "ORIGINAL UNIT", R.drawable.headunit_k_on, RADIO)) +
+            all.filter { it.section == CD } + all.filter { it.section == HOME }
     }
     val ids: List<String> get() = entries.map { it.id }
 }
 
 /**
  * The faceplate gallery. It fills the area under the Setup header and stripe.
- * Tap a picture to highlight it, then SELECT to confirm. BACK leaves unchanged.
+ * Units sit in collapsible sections. Tap a picture to highlight it, then SELECT.
+ * The arrow leaves unchanged.
  */
 @Composable
 fun FaceplateGallery(
@@ -64,92 +71,147 @@ fun FaceplateGallery(
     val context = LocalContext.current
     var pending by remember { mutableStateOf(current) }
     val discsEmpty = engine.cdAlbums.all { it.isEmpty() }
+    val curSection = FpGallery.entries.firstOrNull { it.id == current }?.section ?: FpGallery.RADIO
+    val secOpen = remember {
+        androidx.compose.runtime.mutableStateMapOf(
+            FpGallery.RADIO to true, FpGallery.CD to true, FpGallery.HOME to (curSection == FpGallery.HOME)
+        )
+    }
+    var surroundMenu by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(Pal90s.panel, RoundedCornerShape(10.dp)).padding(10.dp)) {
+    Column(Modifier.fillMaxSize().background(Pal90s.panel, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, Pal90s.teal, RoundedCornerShape(8.dp))
                     .clickable { Sfx.click(context); onBack() }
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
-            ) { Text("◀  BACK", color = Pal90s.teal, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.width(14.dp))
-            Text("Faceplates", color = Pal90s.white, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    .padding(horizontal = 8.dp)
+            ) { Text("\u2190", color = Pal90s.teal, fontSize = 26.sp, fontWeight = FontWeight.Black) }
+            Spacer(Modifier.width(6.dp))
+            Text("Faceplates", color = Pal90s.white, fontSize = 18.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.weight(1f))
+            Box {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Pal90s.chip)
+                        .border(1.dp, Pal90s.violetDeep, RoundedCornerShape(8.dp))
+                        .clickable { Sfx.click(context); surroundMenu = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Surround: ", color = Pal90s.lavender, fontSize = 12.sp)
+                    Text(SurroundState.current.label, color = Pal90s.yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("  \u25BE", color = Pal90s.lavender, fontSize = 12.sp)
+                }
+                BrandedMenu(expanded = surroundMenu, onDismiss = { surroundMenu = false }) {
+                    Surround.values().forEach { sv ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                Text(
+                                    sv.label,
+                                    color = if (sv == SurroundState.current) Pal90s.yellow else Pal90s.white,
+                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            onClick = { SurroundState.choose(context, sv); surroundMenu = false }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(10.dp))
             val changed = pending != current
             Box(
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (changed) Pal90s.pink else Pal90s.violetDeep)
                     .clickable(enabled = changed) { Sfx.click(context); onSelect(pending) }
-                    .padding(horizontal = 22.dp, vertical = 8.dp)
+                    .padding(horizontal = 18.dp, vertical = 7.dp)
             ) {
                 Text(
-                    "SELECT", fontSize = 15.sp, fontWeight = FontWeight.Black,
+                    "SELECT", fontSize = 14.sp, fontWeight = FontWeight.Black,
                     color = if (changed) Color.Black else Pal90s.lavender
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Surround", color = Pal90s.teal, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(10.dp))
-            Surround.values().forEach { sv ->
-                val on = SurroundState.current == sv
-                Box(
-                    Modifier
-                        .padding(end = 8.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (on) Pal90s.pink else Pal90s.chip)
-                        .border(1.dp, if (on) Pal90s.pink else Pal90s.violetDeep, RoundedCornerShape(8.dp))
-                        .clickable { Sfx.click(context); SurroundState.choose(context, sv) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(sv.label, color = if (on) Color.Black else Pal90s.white, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.foundation.lazy.LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FpGallery.sections.forEachIndexed { si, sec ->
+                val list = FpGallery.entries.filter { it.section == sec }
+                if (list.isEmpty()) return@forEachIndexed
+                item(key = "h_$sec") {
+                    Column {
+                        if (si > 0) {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(Pal90s.violetDeep.copy(alpha = 0.6f)))
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { secOpen[sec] = !(secOpen[sec] ?: false) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(if (secOpen[sec] == true) "\u25BE" else "\u25B8", color = Pal90s.teal, fontSize = 16.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(sec, color = Pal90s.white, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(8.dp))
+                            Text("${list.size}", color = Pal90s.lavender, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (secOpen[sec] == true) {
+                    items(list.chunked(2), key = { row -> "r_" + row.first().id }) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { e ->
+                                Box(Modifier.weight(1f)) {
+                                    GalleryCard(e, e.id == pending, e.id == current, discsEmpty) { Sfx.click(context); pending = e.id }
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(FpGallery.entries) { e ->
-                val sel = e.id == pending
-                val shape = RoundedCornerShape(10.dp)
-                Column(
-                    Modifier
-                        .clip(shape)
-                        .background(Pal90s.chip)
-                        .border(if (sel) 3.dp else 1.dp, if (sel) Pal90s.pink else Pal90s.violetDeep, shape)
-                        .clickable { Sfx.click(context); pending = e.id }
-                        .padding(8.dp)
-                ) {
-                    Image(
-                        painter = painterResource(e.thumb),
-                        contentDescription = null,
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            e.brand, color = if (sel) Pal90s.yellow else Pal90s.white,
-                            fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(e.model, color = Pal90s.lavender, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Spacer(Modifier.weight(1f))
-                        if (e.id == current) Text("ACTIVE", color = Pal90s.teal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (e.id == CD_FACEPLATE_ID && discsEmpty) {
-                        Text("6 discs empty, tap to set up", color = Pal90s.yellow, fontSize = 12.sp)
-                    }
-                }
-            }
+    }
+}
+
+@Composable
+private fun GalleryCard(e: GalleryEntry, sel: Boolean, active: Boolean, discsEmpty: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Pal90s.chip)
+            .border(if (sel) 3.dp else 1.dp, if (sel) Pal90s.pink else Pal90s.violetDeep, shape)
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        Image(
+            painter = painterResource(e.thumb),
+            contentDescription = null,
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                e.brand, color = if (sel) Pal90s.yellow else Pal90s.white,
+                fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(e.model, color = Pal90s.lavender, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            if (active) Text("ACTIVE", color = Pal90s.teal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        if (e.id == CD_FACEPLATE_ID && discsEmpty) {
+            Text("6 discs empty, tap to set up", color = Pal90s.yellow, fontSize = 12.sp)
         }
     }
 }

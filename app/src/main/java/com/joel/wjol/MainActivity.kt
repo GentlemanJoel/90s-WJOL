@@ -234,7 +234,7 @@ fun WjolRadioApp(
     var fpModel by rememberSaveable {
         mutableStateOf(
             appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_FP_MODEL, "") ?: ""
+                .getString(KEY_FP_MODEL, "")?.takeIf { FpModels.byId(it) != null } ?: ""
         )
     }
 
@@ -822,26 +822,41 @@ fun SetupScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Pal90s.backdrop)
+            .bellBackdrop(seed = 11, cell = 58f)
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
 
-            // ---- Header ----
+            // ---- Header: back arrow, logo, then Setup / version / update spread out ----
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SetupLogo()
-                Text(
-                    text = "  |  Setup",
-                    color = muted,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (appVersion.isNotEmpty()) {
-                    Spacer(Modifier.width(12.dp))
-                    Text(text = "v$appVersion", color = muted, fontSize = 13.sp)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            Sfx.click(context)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text("\u2190", color = Pal90s.pink, fontSize = 30.sp, fontWeight = FontWeight.Black)
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
+                SetupLogo()
+                Spacer(Modifier.weight(1f))
+                HeaderDivider()
+                Spacer(Modifier.weight(1f))
+                Text(text = "Setup", color = muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                HeaderDivider()
+                Spacer(Modifier.weight(1f))
+                if (appVersion.isNotEmpty()) {
+                    Text(text = "v$appVersion", color = muted, fontSize = 13.sp)
+                    Spacer(Modifier.weight(1f))
+                    HeaderDivider()
+                    Spacer(Modifier.weight(1f))
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -853,19 +868,6 @@ fun SetupScreen(
                         .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(Updater.label(), color = Pal90s.teal, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                }
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Pal90s.pink)
-                        .clickable {
-                            Sfx.click(context)
-                            onDismiss()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                ) {
-                    Text("CLOSE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 }
             }
 
@@ -1280,7 +1282,7 @@ fun SectionPanel(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(panel)
-            .memphisConfetti()
+            .bellBackdrop(seed = 3, cell = 66f, strength = 0.8f)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .verticalScroll(rememberScrollState()),
         content = content
