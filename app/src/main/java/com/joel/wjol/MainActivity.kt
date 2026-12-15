@@ -23,6 +23,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -439,10 +443,16 @@ fun WjolRadioApp(
     if (theme.isPhoto && !showSetup) {
         val sFpm = FpModels.byId(fpModel)
         if (sFpm != null) {
-            SurroundOverlay(SurroundState.current, sFpm.imgW, sFpm.imgH, sFpm.unit.l, sFpm.unit.t, sFpm.unit.r, sFpm.unit.b, 34f)
+            SurroundOverlay(
+                SurroundState.current, sFpm.imgW, sFpm.imgH, sFpm.unit.l, sFpm.unit.t, sFpm.unit.r, sFpm.unit.b, 34f,
+                fit = { w, h -> sFpm.fit(w, h, surroundPad(SurroundState.current, w)) }
+            )
         } else {
             val lay = HuLayouts.all[fpSize.coerceIn(0, HuLayouts.all.size - 1)]
-            if (lay.black) SurroundOverlay(SurroundState.current, lay.imgW, lay.imgH, 0f, 0f, lay.imgW, lay.imgH, 0f)
+            if (lay.black) SurroundOverlay(
+                SurroundState.current, lay.imgW, lay.imgH,
+                lay.unit.l * lay.imgW, lay.unit.t * lay.imgH, lay.unit.r * lay.imgW, lay.unit.b * lay.imgH, 34f
+            )
         }
         FaceplateTapZones(
             current = if (FpModels.byId(fpModel) != null) fpModel else "",
@@ -838,9 +848,10 @@ fun SetupScreen(
                             Sfx.click(context)
                             onDismiss()
                         }
-                        .padding(horizontal = 8.dp, vertical = 0.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("\u2190", color = Pal90s.pink, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                    BackCaret(Pal90s.pink, size = 24.dp)
                 }
                 Spacer(Modifier.width(8.dp))
                 SetupLogo()
@@ -906,7 +917,7 @@ Box(Modifier.fillMaxSize()) {
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(24.dp))
                     YearDropdown(
                         currentYear = currentYear,
                         onYearSelected = onYearSelected,
@@ -914,54 +925,20 @@ Box(Modifier.fillMaxSize()) {
                     )
 
                     // Which head unit is on the dash: a button into the gallery.
-                    Spacer(Modifier.height(14.dp))
-                    val curEntry = FpGallery.entries.firstOrNull { it.id == fpModel } ?: FpGallery.entries[0]
-                    Column(
+                    Spacer(Modifier.height(24.dp))
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(Pal90s.chip)
                             .border(1.dp, Pal90s.pink, RoundedCornerShape(8.dp))
                             .clickable { Sfx.click(context); galleryOpen = true }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Faceplate  ▶", color = Pal90s.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Text("${curEntry.brand} ${curEntry.model}", color = Pal90s.lavender, fontSize = 10.sp, maxLines = 1)
-                    }
-
-                    // The glass styles, dash and preset-key look belong to the
-                    // original unit only; the models carry their own.
-                    if (fpModel.isEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Theme.choices.forEach { t ->
-                            SetupChip(t.label, t == theme) {
-                                Sfx.click(context)
-                                onThemeSelected(t)
-                            }
-                        }
-
-                        // Faceplate size and preset-key style. Together with the
-                        // glass above they make a numbered faceplate, shown as an
-                        // ID so a combination can be named: F2-S3-PA = glass 2,
-                        // size 3, Alpine presets.
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Faceplate ID  F${Theme.choices.indexOf(theme) + 1}-S${fpSize + 1}-P${if (fpAlpine) "A" else "C"}",
-                            color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        HuLayouts.all.forEachIndexed { i, l ->
-                            SetupChip(l.label, i == fpSize) { Sfx.click(context); onFpSize(i) }
-                        }
-                        listOf(false to "Presets: Classic", true to "Presets: Alpine glow").forEach { (alpine, label) ->
-                            SetupChip(label, fpAlpine == alpine) { Sfx.click(context); onFpAlpine(alpine) }
-                        }
-                    } else {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Faceplate ID  ${FpModels.byId(fpModel)?.model ?: ""}",
-                            color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                        )
+                        Text("Faceplate", color = Pal90s.pink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text("\u25B6", color = Pal90s.pink, fontSize = 13.sp)
                     }
                 }
 
@@ -1258,6 +1235,9 @@ Box(Modifier.fillMaxSize()) {
                 FaceplateGallery(
                     engine = engine,
                     current = fpModel,
+                    theme = theme, onThemeSelected = onThemeSelected,
+                    fpSize = fpSize, onFpSize = onFpSize,
+                    fpAlpine = fpAlpine, onFpAlpine = onFpAlpine,
                     onBack = { galleryOpen = false },
                     onSelect = { id ->
                         if (id == CD_FACEPLATE_ID && engine.cdAlbums.all { it.isEmpty() }) cdJump = true
@@ -1272,21 +1252,28 @@ Box(Modifier.fillMaxSize()) {
     }
 }
 
+/** Screen Y of the top of the scrolling panel; open cards pin their header there. */
+private val LocalPanelTop = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.MutableFloatState?> { null }
+
 @Composable
 fun SectionPanel(
     modifier: Modifier = Modifier,
     panel: Color,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val panelTop = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPanelTop provides panelTop) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
+            .onGloballyPositioned { panelTop.floatValue = it.positionInRoot().y }
             .background(panel)
             .bellBackdrop(seed = 3, cell = 66f, strength = 0.8f)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .verticalScroll(rememberScrollState()),
         content = content
     )
+    }
 }
 
 /**
@@ -1313,26 +1300,40 @@ fun SubCard(
     onCheckedChange: ((Boolean) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val panelTop = LocalPanelTop.current
+    var cardTop by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var cardH by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var headH by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { cardTop = it.positionInRoot().y; cardH = it.size.height.toFloat() }
             .clip(RoundedCornerShape(8.dp))
             .border(1.dp, Pal90s.violet.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .zIndex(1f)
+                .offset {
+                    // An open card keeps its header pinned under the stripe while its body scrolls past.
+                    val top = panelTop?.floatValue
+                    val shift = if (expanded && top != null) (top - cardTop).coerceIn(0f, maxOf(0f, cardH - headH)) else 0f
+                    androidx.compose.ui.unit.IntOffset(0, shift.toInt())
+                }
+                .onSizeChanged { headH = it.height.toFloat() }
                 .background(SUBCARD_HEADER)
                 // 4dp rather than 8: a fourth card (Bass & Treble) joined this
                 // column, and the collapsed stack has to stay inside one screen.
                 // Measured at 891x360dp, four collapsed cards leave a little room.
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .then(if (onExpandToggle != null) Modifier.clickable(onClick = onExpandToggle) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title,
                 color = text,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 modifier = Modifier
@@ -1349,10 +1350,10 @@ fun SubCard(
                 Text(
                     text = if (expanded) "▲" else "▼",
                     color = text,
-                    fontSize = 11.sp,
+                    fontSize = 14.sp,
                     modifier = Modifier
                         .clickable(onClick = onExpandToggle)
-                        .padding(start = 6.dp)
+                        .padding(start = 10.dp)
                 )
             }
         }

@@ -69,7 +69,19 @@ class FpModel(
 ) {
     val title: String get() = "$brand $model"
     fun ctl(fn: String): FpCtl? = ctls.firstOrNull { it.fn == fn }
+
+    /**
+     * Scale and position that make the UNIT (not the whole picture) fill the
+     * screen width and sit centered, so every plate nearly touches both edges.
+     * The picture's margin around the unit may run off screen.
+     */
+    fun fit(wPx: Float, hPx: Float, pad: Float = 0f): FpFit {
+        val sc = minOf((wPx - 2f * pad) / unit.w, (hPx - 2f * pad) / unit.h)
+        return FpFit(sc, (wPx - unit.w * sc) / 2f - unit.l * sc, (hPx - unit.h * sc) / 2f - unit.t * sc)
+    }
 }
+
+class FpFit(val sc: Float, val left: Float, val top: Float)
 
 /** Illumination colors the ILLUM key steps through. */
 object FpTints {

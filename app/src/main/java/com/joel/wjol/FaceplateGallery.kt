@@ -50,7 +50,7 @@ object FpGallery {
         val all = FpModels.all.map {
             GalleryEntry(it.id, it.brand, it.model, it.thumb, if (it.id == CD_FACEPLATE_ID) CD else HOME)
         }
-        listOf(GalleryEntry("", "90s WJOL", "ORIGINAL UNIT", R.drawable.headunit_k_on, RADIO)) +
+        listOf(GalleryEntry("", "90s WJOL", "ORIGINAL", R.drawable.fpm_original_thumb, RADIO)) +
             all.filter { it.section == CD } + all.filter { it.section == HOME }
     }
     val ids: List<String> get() = entries.map { it.id }
@@ -65,19 +65,22 @@ object FpGallery {
 fun FaceplateGallery(
     engine: RadioEngine,
     current: String,
+    theme: Theme, onThemeSelected: (Theme) -> Unit,
+    fpSize: Int, onFpSize: (Int) -> Unit,
+    fpAlpine: Boolean, onFpAlpine: (Boolean) -> Unit,
     onBack: () -> Unit,
     onSelect: (String) -> Unit
 ) {
     val context = LocalContext.current
     var pending by remember { mutableStateOf(current) }
     val discsEmpty = engine.cdAlbums.all { it.isEmpty() }
-    val curSection = FpGallery.entries.firstOrNull { it.id == current }?.section ?: FpGallery.RADIO
     val secOpen = remember {
         androidx.compose.runtime.mutableStateMapOf(
-            FpGallery.RADIO to true, FpGallery.CD to true, FpGallery.HOME to (curSection == FpGallery.HOME)
+            FpGallery.RADIO to false, FpGallery.CD to false, FpGallery.HOME to false
         )
     }
     var surroundMenu by remember { mutableStateOf(false) }
+    var styleMenu by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(Pal90s.panel, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -85,11 +88,24 @@ fun FaceplateGallery(
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { Sfx.click(context); onBack() }
-                    .padding(horizontal = 8.dp)
-            ) { Text("\u2190", color = Pal90s.teal, fontSize = 26.sp, fontWeight = FontWeight.Black) }
-            Spacer(Modifier.width(6.dp))
-            Text("Faceplates", color = Pal90s.white, fontSize = 18.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.weight(1f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) { BackCaret(Pal90s.teal, size = 26.dp) }
+            Spacer(Modifier.width(24.dp))
+            val changed = pending != current
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (changed) Pal90s.pink else Pal90s.violetDeep)
+                    .clickable(enabled = changed) { Sfx.click(context); onSelect(pending) }
+                    .padding(horizontal = 22.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    "SELECT", fontSize = 16.sp, fontWeight = FontWeight.Black,
+                    color = if (changed) Color.Black else Pal90s.lavender
+                )
+            }
+            Spacer(Modifier.width(24.dp))
             Box {
                 Row(
                     Modifier
@@ -97,12 +113,12 @@ fun FaceplateGallery(
                         .background(Pal90s.chip)
                         .border(1.dp, Pal90s.violetDeep, RoundedCornerShape(8.dp))
                         .clickable { Sfx.click(context); surroundMenu = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Surround: ", color = Pal90s.lavender, fontSize = 12.sp)
-                    Text(SurroundState.current.label, color = Pal90s.yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("  \u25BE", color = Pal90s.lavender, fontSize = 12.sp)
+                    Text("Surround: ", color = Pal90s.lavender, fontSize = 14.sp)
+                    Text(SurroundState.current.label, color = Pal90s.yellow, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("  \u25BE", color = Pal90s.lavender, fontSize = 14.sp)
                 }
                 BrandedMenu(expanded = surroundMenu, onDismiss = { surroundMenu = false }) {
                     Surround.values().forEach { sv ->
@@ -111,7 +127,7 @@ fun FaceplateGallery(
                                 Text(
                                     sv.label,
                                     color = if (sv == SurroundState.current) Pal90s.yellow else Pal90s.white,
-                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold
                                 )
                             },
                             onClick = { SurroundState.choose(context, sv); surroundMenu = false }
@@ -119,22 +135,43 @@ fun FaceplateGallery(
                     }
                 }
             }
-            Spacer(Modifier.width(10.dp))
-            val changed = pending != current
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (changed) Pal90s.pink else Pal90s.violetDeep)
-                    .clickable(enabled = changed) { Sfx.click(context); onSelect(pending) }
-                    .padding(horizontal = 18.dp, vertical = 7.dp)
-            ) {
-                Text(
-                    "SELECT", fontSize = 14.sp, fontWeight = FontWeight.Black,
-                    color = if (changed) Color.Black else Pal90s.lavender
-                )
+            if (current.isEmpty()) {
+                // Glass style, dash and preset-key look belong to the original unit only.
+                Spacer(Modifier.width(24.dp))
+                Box {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Pal90s.chip)
+                            .border(1.dp, Pal90s.violetDeep, RoundedCornerShape(8.dp))
+                            .clickable { Sfx.click(context); styleMenu = true }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Style", color = Pal90s.lavender, fontSize = 14.sp)
+                        Text("  \u25BE", color = Pal90s.lavender, fontSize = 14.sp)
+                    }
+                    BrandedMenu(expanded = styleMenu, onDismiss = { styleMenu = false }) {
+                        @Composable fun head(t: String) =
+                            Text(t, color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                        @Composable fun item(t: String, on: Boolean, click: () -> Unit) =
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(t, color = if (on) Pal90s.yellow else Pal90s.white, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+                                onClick = { Sfx.click(context); click() }
+                            )
+                        head("GLASS")
+                        Theme.choices.forEach { t -> item(t.label, t == theme) { onThemeSelected(t) } }
+                        head("DASH")
+                        HuLayouts.all.forEachIndexed { i, l -> item(l.label, i == fpSize) { onFpSize(i) } }
+                        head("PRESET KEYS")
+                        item("Classic", !fpAlpine) { onFpAlpine(false) }
+                        item("Alpine glow", fpAlpine) { onFpAlpine(true) }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(10.dp))
         androidx.compose.foundation.lazy.LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -153,14 +190,14 @@ fun FaceplateGallery(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { secOpen[sec] = !(secOpen[sec] ?: false) }
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(if (secOpen[sec] == true) "\u25BE" else "\u25B8", color = Pal90s.teal, fontSize = 16.sp)
+                            Text(if (secOpen[sec] == true) "\u25BE" else "\u25B8", color = Pal90s.teal, fontSize = 20.sp)
                             Spacer(Modifier.width(8.dp))
-                            Text(sec, color = Pal90s.white, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(sec, color = Pal90s.white, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.width(8.dp))
-                            Text("${list.size}", color = Pal90s.lavender, fontSize = 12.sp)
+                            Text("${list.size}", color = Pal90s.lavender, fontSize = 15.sp)
                         }
                     }
                 }
@@ -203,15 +240,15 @@ private fun GalleryCard(e: GalleryEntry, sel: Boolean, active: Boolean, discsEmp
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 e.brand, color = if (sel) Pal90s.yellow else Pal90s.white,
-                fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1
+                fontSize = 23.sp, fontWeight = FontWeight.Black, maxLines = 1
             )
             Spacer(Modifier.width(10.dp))
-            Text(e.model, color = Pal90s.lavender, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(e.model, color = Pal90s.lavender, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            if (active) Text("ACTIVE", color = Pal90s.teal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (active) Text("ACTIVE", color = Pal90s.teal, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
         if (e.id == CD_FACEPLATE_ID && discsEmpty) {
-            Text("6 discs empty, tap to set up", color = Pal90s.yellow, fontSize = 12.sp)
+            Text("6 discs empty, tap to set up", color = Pal90s.yellow, fontSize = 14.sp)
         }
     }
 }
@@ -235,8 +272,8 @@ fun FaceplateTapZones(
             val wPx = constraints.maxWidth.toFloat()
             val hPx = constraints.maxHeight.toFloat()
             if (model == null) 34.dp else {
-                val sc = minOf(wPx / model.imgW, hPx / model.imgH)
-                val below = (hPx - sc * model.imgH) / 2f + sc * (model.imgH - model.unit.b)
+                val ft = model.fit(wPx, hPx, surroundPad(SurroundState.current, wPx))
+                val below = hPx - (ft.top + model.unit.b * ft.sc)
                 maxOf(below.toDp(), 34.dp)
             }
         }

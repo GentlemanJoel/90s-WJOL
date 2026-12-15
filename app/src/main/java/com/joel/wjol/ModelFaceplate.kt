@@ -176,6 +176,7 @@ fun ModelFaceplate(
     var dispMode by remember(model.id) {
         mutableIntStateOf(prefs.getInt("fpm_disp_${model.id}", 0).coerceIn(0, DISP_MODES - 1))
     }
+    var hideYear by remember(model.id) { mutableStateOf(prefs.getBoolean("fpm_noyear_${model.id}", false)) }
     var mono by remember { mutableStateOf(FaceFx.mono) }
     var loud by remember { mutableStateOf(FaceFx.loud) }
     var nr by remember { mutableStateOf(FaceFx.nr) }
@@ -286,6 +287,12 @@ fun ModelFaceplate(
                 Sfx.click(context)
                 onOpenSetup()
             }
+            "YEAR" -> {
+                Sfx.click(context)
+                hideYear = !hideYear
+                prefs.edit().putBoolean("fpm_noyear_${model.id}", hideYear).apply()
+                flash(if (hideYear) "YEAR OFF" else "YEAR ON")
+            }
             "ILLUM" -> {
                 Sfx.click(context)
                 tintIdx = (tintIdx + 1) % FpTints.colors.size
@@ -393,11 +400,12 @@ fun ModelFaceplate(
         val density = LocalDensity.current
         // Fit the whole picture on screen (width-limited for the 1-DIN ones,
         // height-limited for a double-DIN).
-        val sc = minOf(constraints.maxWidth / model.imgW, constraints.maxHeight / model.imgH)
+        val fit = model.fit(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), surroundPad(SurroundState.current, constraints.maxWidth.toFloat()))
+        val sc = fit.sc
         val drawnWpx = model.imgW * sc
         val drawnHpx = model.imgH * sc
-        val leftPx = (constraints.maxWidth - drawnWpx) / 2f
-        val topPx = (constraints.maxHeight - drawnHpx) / 2f
+        val leftPx = fit.left
+        val topPx = fit.top
         fun px2dp(v: Float): Dp = with(density) { v.toDp() }
 
         fun spot(r: FpRect): Modifier = Modifier
@@ -492,7 +500,7 @@ fun ModelFaceplate(
                                     freq = if (seeking) engine.scanFreqText else station.freq,
                                     call = if (seeking) "SEEK" else station.call,
                                     genre = if (seeking) "SEEK" else station.name.uppercase(),
-                                    year = year,
+                                    year = if (hideYear) "" else year,
                                     mode = dispMode,
                                     clock = clockText,
                                     rowText = rowText,

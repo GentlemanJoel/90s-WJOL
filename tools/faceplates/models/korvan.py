@@ -39,11 +39,10 @@ def build():
     for gx in (924, 1578, 1792):
         groove(c, gx, 96, gx, 632)
 
-    # ---- release key (left)
-    f, b = backlit_cap(c, 150, 262, 100, 84, (0.16, 0.16, 0.18), None, kind='eject', icon_s=18, ink=(0.34, 0.35, 0.37), lit_color=(1, 1, 1),
+    # ---- year key (left): hides or shows the year on the display
+    f, b = backlit_cap(c, 150, 262, 100, 84, (0.16, 0.16, 0.18), 'YEAR', size=22, tracking=1, ink=(0.62, 0.64, 0.68), lit_color=(1, 1, 1),
                        r=10, cap_glow=0.0, ks=0.5)
-    c.text('REL', 150, 322, 'chakra-petch-600.ttf', 19, (0.62, 0.64, 0.68), anchor='cm', tracking=2)
-    add('EJECT', (100, 220, 200, 304), label='REL')
+    add('YEAR', (100, 220, 200, 304))
 
     # ---- cassette door
     door = (232, 108, 906, 600)

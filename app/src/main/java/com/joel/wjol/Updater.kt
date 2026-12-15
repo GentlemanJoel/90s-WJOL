@@ -54,14 +54,14 @@ object Updater {
     }
 
     fun label(): String = when (val s = state) {
-        is UpdateState.Idle -> "⟳ Check for update"
+        is UpdateState.Idle -> "Check for update"
         is UpdateState.Checking -> "Checking..."
-        is UpdateState.UpToDate -> "✓ Up to date"
-        is UpdateState.Available -> "⬇ Update to v${s.version}"
+        is UpdateState.UpToDate -> "Up to date"
+        is UpdateState.Available -> "Update to v${s.version}"
         is UpdateState.Downloading -> "Downloading ${s.percent}%"
         is UpdateState.Ready -> "Tap to install"
         is UpdateState.NeedsPermission -> "Allow installs, then tap again"
-        is UpdateState.Failed -> "⚠ ${s.message} - tap to retry"
+        is UpdateState.Failed -> "${s.message} - tap to retry"
     }
 
     private fun installedVersion(context: Context): String =

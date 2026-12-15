@@ -39,11 +39,10 @@ def build():
     c.fill(bar, (510, 90, 650, 110), (0.06, 0.08, 0.14))
     c.add_lit(bar, (510, 90, 650, 110), (1, 1, 1), gain=0.9, halo=7, halo_gain=0.5)
 
-    # ---- release key (left)
-    f, b = backlit_cap(c, 150, 262, 100, 84, RUBBER, None, kind='eject', icon_s=18, ink=INK, lit_color=(1, 1, 1),
+    # ---- year key (left): hides or shows the year on the display
+    f, b = backlit_cap(c, 150, 262, 100, 84, RUBBER, 'YEAR', size=22, tracking=1, ink=INK, lit_color=(1, 1, 1),
                        r=10, cap_glow=0.0, ks=0.4)
-    c.text('REL', 150, 322, 'chakra-petch-600.ttf', 19, (0.12, 0.13, 0.15), anchor='cm', tracking=2)
-    add('EJECT', (100, 220, 200, 304), label='REL')
+    add('YEAR', (100, 220, 200, 304))
 
     # ---- display (big black glass in a chrome bezel)
     disp = (270, 150, 1370, 458)
@@ -88,7 +87,7 @@ def build():
         add(fn, b, led=(1540 + 64, y - 30.3, 6.5))
 
     # ---- knob with a lit ring
-    kx, ky, kr = 1800, 296, 120
+    kx, ky, kr = 1863, 296, 120
     ring = lambda X, Y: np.abs(np.hypot(X - kx, Y - ky) - (kr + 18)) - 3.0
     rb = (kx - kr - 30, ky - kr - 30, kx + kr + 30, ky + kr + 30)
     c.fill(ring, rb, (0.04, 0.05, 0.08))
@@ -98,11 +97,11 @@ def build():
     add('SETUP', (kx - 125, ky - 125, kx + 125, ky + 125), shape='circle')
 
     # ---- seek keys
-    f, b = backlit_cap(c, 1712, 560, 150, 84, RUBBER, None, kind='seek_l', icon_s=24, ink=INK, r=10, cap_glow=0, ks=0.4, bevel=3.4)
+    f, b = backlit_cap(c, 1775, 560, 150, 84, RUBBER, None, kind='seek_l', icon_s=24, ink=INK, r=10, cap_glow=0, ks=0.4, bevel=3.4)
     add('SEEK_DN', b)
-    f, b = backlit_cap(c, 1888, 560, 150, 84, RUBBER, None, kind='seek_r', icon_s=24, ink=INK, r=10, cap_glow=0, ks=0.4, bevel=3.4)
+    f, b = backlit_cap(c, 1951, 560, 150, 84, RUBBER, None, kind='seek_r', icon_s=24, ink=INK, r=10, cap_glow=0, ks=0.4, bevel=3.4)
     add('SEEK_UP', b)
-    c.text('MODEL ZX-6000', 1800, 632, 'chakra-petch-600.ttf', 17, (0.14, 0.15, 0.17), anchor='cm', tracking=3)
+    c.text('MODEL ZX-6000', 1863, 632, 'chakra-petch-600.ttf', 17, (0.14, 0.15, 0.17), anchor='cm', tracking=3)
 
     wjol_badge(c, 930, 100, 150, 34, body=(0.05, 0.06, 0.09), edge=(0.30, 0.34, 0.42), c1=(0.35, 0.60, 1.0))
 

@@ -36,15 +36,14 @@ def build():
     groove(c, 372, 98, 372, 626)
     groove(c, 1410, 98, 1410, 626)
 
-    # ---- left zone: PWR, REL, knob
+    # ---- left zone: PWR, YEAR, knob
     f, b = backlit_cap(c, 160, 150, 104, 66, KEY, None, kind='power', icon_s=17, ink=INK, lit_color=LEG, r=13, cap_glow=0.10,
                        ks=0.5, bevel=4.0)
     c.fill(sd_box(160 + 30, 150 - 24, 160 + 46, 150 - 20.5, 1), (160 + 26, 150 - 28, 160 + 50, 150 - 16), (0.01, 0.01, 0.02))
     add('PWR', b, led=(160 + 38, 150 - 22.3, 6))
-    f, b = backlit_cap(c, 282, 150, 104, 66, KEY, None, kind='eject', icon_s=17, ink=INK, lit_color=LEG, r=13, cap_glow=0.10,
+    f, b = backlit_cap(c, 282, 150, 104, 66, KEY, 'YEAR', size=21, tracking=1, ink=INK, lit_color=LEG, r=13, cap_glow=0.10,
                        ks=0.5, bevel=4.0)
-    add('EJECT', b, label='REL')
-    c.text('REL', 282, 204, 'chakra-petch-600.ttf', 17, (0.72, 0.80, 0.96), anchor='cm', tracking=2)
+    add('YEAR', b)
     kx, ky, kr = 222, 392, 112
     ring = lambda X, Y: np.abs(np.hypot(X - kx, Y - ky) - (kr + 16)) - 2.6
     rb = (kx - kr - 30, ky - kr - 30, kx + kr + 30, ky + kr + 30)

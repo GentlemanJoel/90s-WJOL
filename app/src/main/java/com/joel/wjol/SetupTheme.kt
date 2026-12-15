@@ -321,3 +321,26 @@ fun Modifier.bellBackdrop(seed: Int = 1, cell: Float = 62f, strength: Float = 1f
 fun HeaderDivider() {
     Box(Modifier.width(1.dp).height(20.dp).background(Pal90s.violetDeep))
 }
+
+
+/** Thick rounded "<" caret, drawn so it is exactly centered in its box. */
+@Composable
+fun BackCaret(color: Color, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 22.dp) {
+    androidx.compose.foundation.Canvas(modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height
+        val sw = w * 0.17f
+        val p = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.66f, h * 0.12f)
+            lineTo(w * 0.28f, h * 0.50f)
+            lineTo(w * 0.66f, h * 0.88f)
+        }
+        drawPath(
+            p, color,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = sw,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+        )
+    }
+}

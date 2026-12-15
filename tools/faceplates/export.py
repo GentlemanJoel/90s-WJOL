@@ -37,7 +37,7 @@ def export_model(c, spec, outdir, thumb_text='93.3', thumb_font='orbitron-700.tt
     # crop to the unit with a little margin, then shrink
     u = spec['unit']
     im = im.crop((max(0, u[0] - 20), max(0, u[1] - 20), min(c.W, u[2] + 20), min(c.H, u[3] + 20)))
-    tw = 420; th = int(tw * im.height / im.width)
+    tw = 760; th = int(tw * im.height / im.width)
     im.resize((tw, th), Image.LANCZOS).save(f'{outdir}/fpm_{mid}_thumb.webp', quality=86, method=6)
     spec['tint_index'] = tint_index
     json.dump(spec, open(f'{outdir}/{mid}.json', 'w'), indent=1)
