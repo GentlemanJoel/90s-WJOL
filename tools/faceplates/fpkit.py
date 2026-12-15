@@ -552,3 +552,24 @@ def backlit_cap(c, cx, cy, w, h, body, legend, *, fnt='chakra-petch-700.ttf', si
         c.text(sub, cx, cy + h * 0.30, fnt, sub_size, ink, anchor='cm', layer='rgb')
         c.text(sub, cx, cy + h * 0.30, fnt, sub_size, lit_color, anchor='cm', layer='lit', halo=4)
     return f, box
+
+
+def wjol_badge(c, cx, cy, w=150, h=34, *, body=(0.05, 0.05, 0.06), edge=(0.55, 0.57, 0.62), c1=(1.0, 0.85, 0.15),
+               c2=(0.95, 0.95, 0.97), size=None, lit_gain=0.55, r=None):
+    """Small '90s WJOL' station badge: a rounded plate with the name printed on it.
+    The text is also drawn on the lit layer so it glows with ILLUM."""
+    r = r if r is not None else h * 0.28
+    size = size or h * 0.62
+    box = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+    f = sd_box(*box, r)
+    c.solid(f, (box[0] - 6, box[1] - 6, box[2] + 6, box[3] + 6), body, bevel=2.5, height=0.5, ks=0.3, shadow=(0, 2, 3, 0.55))
+    ring = lambda X, Y: np.abs(sd_box(*box, r)(X, Y) + 2.5) - 0.9
+    c.fill(ring, box, edge)
+    tw1, _ = c.text_size('90s', 'audiowide-400.ttf', size, tracking=1)
+    tw2, _ = c.text_size('WJOL', 'audiowide-400.ttf', size, tracking=1)
+    gap = size * 0.35
+    x0 = cx - (tw1 + gap + tw2) / 2
+    for layer, k1, k2 in (('rgb', c1, c2), ('lit', (1, 1, 1), (1, 1, 1))):
+        kw = dict(layer=layer, gain=lit_gain, halo=3) if layer == 'lit' else {}
+        c.text('90s', x0, cy, 'audiowide-400.ttf', size, k1, anchor='lm', tracking=1, skew=0.10, **kw)
+        c.text('WJOL', x0 + tw1 + gap, cy, 'audiowide-400.ttf', size, k2, anchor='lm', tracking=1, skew=0.10, **kw)

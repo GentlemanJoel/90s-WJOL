@@ -91,7 +91,26 @@ fun FaceplateGallery(
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Surround", color = Pal90s.teal, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(10.dp))
+            Surround.values().forEach { sv ->
+                val on = SurroundState.current == sv
+                Box(
+                    Modifier
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (on) Pal90s.pink else Pal90s.chip)
+                        .border(1.dp, if (on) Pal90s.pink else Pal90s.violetDeep, RoundedCornerShape(8.dp))
+                        .clickable { Sfx.click(context); SurroundState.choose(context, sv) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(sv.label, color = if (on) Color.Black else Pal90s.white, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -90,15 +90,15 @@ def build():
     # ---- right zone: 3 x 3 function keys
     grid = [['BAND', 'DISP', 'LOUD'], ['EQ', 'MUTE', 'ILLUM'], ['PSCAN', 'NR', 'MONO']]
     legend = dict(BAND='BAND', DISP='DISP', LOUD='LOUD', EQ='EQ', MUTE='MUTE', ILLUM='ILLUM', PSCAN='P.SCAN', NR='NR', MONO='MONO')
-    cols = [1570, 1748, 1926]
+    cols = [1562, 1752, 1942]
     for r_i, row in enumerate(grid):
-        y = 158 + r_i * 86
+        y = 154 + r_i * 96
         for c_i, fn in enumerate(row):
             x = cols[c_i]
-            f, b = backlit_cap(c, x, y, 160, 62, KEY, legend[fn], ink=INK, lit_color=LEG, size=22, r=13, cap_glow=0.08, ks=0.5,
+            f, b = backlit_cap(c, x, y, 172, 78, KEY, legend[fn], ink=INK, lit_color=LEG, size=29, r=13, cap_glow=0.08, ks=0.5,
                                fnt='chakra-petch-700.ttf', bevel=3.8, tracking=2, tex=tex, tex_amt=0.03)
-            c.fill(sd_box(x + 52, y - 24, x + 68, y - 20.5, 1), (x + 48, y - 28, x + 72, y - 16), (0.01, 0.01, 0.02))
-            add(fn, b, led=(x + 60, y - 22.3, 6))
+            c.fill(sd_box(x + 56, y - 31, x + 72, y - 27.5, 1), (x + 52, y - 35, x + 76, y - 23), (0.01, 0.01, 0.02))
+            add(fn, b, led=(x + 64, y - 29.3, 6.5))
 
     # ---- seek pair
     f, b = backlit_cap(c, 1636, 486, 190, 96, KEYP, None, kind='seek_l', icon_s=22, ink=INK, lit_color=LEG, r=16, cap_glow=0.10, ks=0.5, bevel=4.2)
@@ -106,6 +106,8 @@ def build():
     f, b = backlit_cap(c, 1860, 486, 190, 96, KEYP, None, kind='seek_r', icon_s=22, ink=INK, lit_color=LEG, r=16, cap_glow=0.10, ks=0.5, bevel=4.2)
     add('SEEK_UP', b)
     c.text('HOLD TO SCAN', 1748, 562, 'chakra-petch-600.ttf', 16, (0.62, 0.74, 0.96), anchor='cm', tracking=3)
+
+    wjol_badge(c, 952, 576, 138, 32, body=(0.01, 0.03, 0.12), edge=(0.30, 0.50, 0.95), c1=(0.40, 0.90, 1.0), c2=(0.9, 0.95, 1.0))
 
     # ---- plastic sheen over the whole face (glossy, translucent)
     c.glare(face_f, inner, strength=0.17, angle=-14, width=0.34, offset=0.30)

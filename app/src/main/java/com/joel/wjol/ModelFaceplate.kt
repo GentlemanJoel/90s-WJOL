@@ -466,7 +466,7 @@ fun ModelFaceplate(
                                 }
                                 seeking && dispMode == 2 -> "SEEKING..."
                                 dispMode == 2 -> statusText
-                                else -> null
+                                else -> "90s WJOL"
                             }
                             drawDisplay(
                                 model.disp,

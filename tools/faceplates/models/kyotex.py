@@ -103,6 +103,7 @@ def build():
     c.fill(ring, rb, (0.05, 0.03, 0.09))
     c.add_lit(ring, rb, (1, 1, 1), gain=0.95, halo=10, halo_gain=0.5)
     knob(c, kx, ky, kr, mark=-62, knurl=90, ring=(0.05, 0.05, 0.06), cap=(0.58, 0.60, 0.66))
+    wjol_badge(c, 880, 120, 150, 34, body=(0.05, 0.05, 0.08), edge=(0.40, 0.42, 0.55), c1=(0.60, 0.80, 1.0))
     c.text('SETUP', kx, ky + kr + 58, 'chakra-petch-700.ttf', 22, (0.62, 0.64, 0.72), anchor='cm', tracking=3)
     add('SETUP', (kx - 156, ky - 156, kx + 156, ky + 156), shape='circle')
     f, b = backlit_cap(c, 1802, 770, 160, 104, KEY, None, kind='seek_l', icon_s=22, ink=INK, lit_color=LEG, r=14, cap_glow=0, ks=0.45, bevel=4.0)

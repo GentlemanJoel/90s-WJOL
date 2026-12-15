@@ -25,7 +25,7 @@ def build():
               trim=(0.76, 0.78, 0.82), trim_w=10, face_grad=(1.14, 0.84))
     tex = c.grain(0.8)
     RUBBER = (0.085, 0.09, 0.10)
-    INK = (0.62, 0.65, 0.70)
+    INK = (0.84, 0.87, 0.92)
 
     # ---- panel seams
     groove(c, 1432, 96, 1432, 632)
@@ -81,11 +81,11 @@ def build():
     # ---- right strip: PWR / P.SCAN / NR / MONO
     rk = [('PWR', 'power', None), ('PSCAN', None, 'P.SCAN'), ('NR', None, 'NR'), ('MONO', None, 'MONO')]
     for i, (fn, kind, lg) in enumerate(rk):
-        y = 196 + i * 86
-        f, b = backlit_cap(c, 1532, y, 112, 62, RUBBER, lg, kind=kind, icon_s=17, ink=INK, size=21 if lg else 20,
+        y = 184 + i * 98
+        f, b = backlit_cap(c, 1540, y, 168, 82, RUBBER, lg, kind=kind, icon_s=22, ink=INK, size=28 if lg else 26,
                            r=10, cap_glow=0.0, ks=0.4, fnt='chakra-petch-700.ttf', bevel=3.4, tex=tex, tex_amt=0.04, tracking=1)
-        c.fill(sd_box(1532 + 34, y - 22, 1532 + 50, y - 18.5, 1), (1532 + 30, y - 26, 1532 + 54, y - 14), (0.02, 0.02, 0.03))
-        add(fn, b, led=(1532 + 42, y - 20.3, 6))
+        c.fill(sd_box(1540 + 56, y - 32, 1540 + 72, y - 28.5, 1), (1540 + 52, y - 36, 1540 + 76, y - 24), (0.02, 0.02, 0.03))
+        add(fn, b, led=(1540 + 64, y - 30.3, 6.5))
 
     # ---- knob with a lit ring
     kx, ky, kr = 1800, 296, 120
@@ -98,11 +98,13 @@ def build():
     add('SETUP', (kx - 125, ky - 125, kx + 125, ky + 125), shape='circle')
 
     # ---- seek keys
-    f, b = backlit_cap(c, 1712, 556, 138, 70, RUBBER, None, kind='seek_l', icon_s=19, ink=INK, r=10, cap_glow=0, ks=0.4, bevel=3.4)
+    f, b = backlit_cap(c, 1712, 560, 150, 84, RUBBER, None, kind='seek_l', icon_s=24, ink=INK, r=10, cap_glow=0, ks=0.4, bevel=3.4)
     add('SEEK_DN', b)
-    f, b = backlit_cap(c, 1888, 556, 138, 70, RUBBER, None, kind='seek_r', icon_s=19, ink=INK, r=10, cap_glow=0, ks=0.4, bevel=3.4)
+    f, b = backlit_cap(c, 1888, 560, 150, 84, RUBBER, None, kind='seek_r', icon_s=24, ink=INK, r=10, cap_glow=0, ks=0.4, bevel=3.4)
     add('SEEK_UP', b)
-    c.text('MODEL ZX-6000', 1800, 626, 'chakra-petch-600.ttf', 17, (0.14, 0.15, 0.17), anchor='cm', tracking=3)
+    c.text('MODEL ZX-6000', 1800, 632, 'chakra-petch-600.ttf', 17, (0.14, 0.15, 0.17), anchor='cm', tracking=3)
+
+    wjol_badge(c, 930, 100, 150, 34, body=(0.05, 0.06, 0.09), edge=(0.30, 0.34, 0.42), c1=(0.35, 0.60, 1.0))
 
     for sx, sy in ((100, 102), (2072, 102), (100, 622), (2072, 622)):
         screw(c, sx, sy, 7)

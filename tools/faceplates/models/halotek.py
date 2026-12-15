@@ -88,6 +88,7 @@ def build():
         f_ = sd_circle(dx_, dy_, 3.0)
         c.fill(f_, (dx_ - 4, dy_ - 4, dx_ + 4, dy_ + 4), (0.22, 0.22, 0.22))
         c.add_lit(f_, (dx_ - 4, dy_ - 4, dx_ + 4, dy_ + 4), (1, 1, 1), gain=0.9, halo=4, halo_gain=0.4)
+    wjol_badge(c, 868, 602, 140, 32, body=(0.03, 0.03, 0.035), edge=(0.30, 0.30, 0.32), c1=(1.0, 0.70, 0.10), c2=(0.85, 0.85, 0.84))
     c.text('SETUP', kx, ky + kr + 58, 'chakra-petch-700.ttf', 19, (0.66, 0.66, 0.64), anchor='cm', tracking=3)
     add('SETUP', (kx - 128, ky - 128, kx + 128, ky + 128), shape='circle')
     f, b = backlit_cap(c, 1676, 528, 170, 86, RUB, None, kind='seek_l', icon_s=20, ink=INK, lit_color=LEG, r=11, cap_glow=0, ks=0.4, bevel=3.6)

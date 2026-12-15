@@ -238,6 +238,8 @@ fun WjolRadioApp(
         )
     }
 
+    remember { SurroundState.load(appContext) }
+
     // What's playing comes from the shared engine (same source Android Auto uses).
     val stationIndex = engine.stationIndex
     val year = engine.year
@@ -435,6 +437,13 @@ fun WjolRadioApp(
     } // end drawn-theme layout
 
     if (theme.isPhoto && !showSetup) {
+        val sFpm = FpModels.byId(fpModel)
+        if (sFpm != null) {
+            SurroundOverlay(SurroundState.current, sFpm.imgW, sFpm.imgH, sFpm.unit.l, sFpm.unit.t, sFpm.unit.r, sFpm.unit.b, 34f)
+        } else {
+            val lay = HuLayouts.all[fpSize.coerceIn(0, HuLayouts.all.size - 1)]
+            if (lay.black) SurroundOverlay(SurroundState.current, lay.imgW, lay.imgH, 0f, 0f, lay.imgW, lay.imgH, 0f)
+        }
         FaceplateTapZones(
             current = if (FpModels.byId(fpModel) != null) fpModel else "",
             model = FpModels.byId(fpModel),

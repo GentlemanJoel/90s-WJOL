@@ -112,10 +112,10 @@ def build():
     c.text('', 0, 0, 'rajdhani-600.ttf', 10, (0, 0, 0))
     strip_keys = [('PWR', 'power', None), ('PSCAN', None, 'P.SC'), ('NR', None, 'NR'), ('MONO', None, 'MONO'), ('REV', 'arrows_lr', None)]
     for x, (fn, kind, lg) in zip(kx, strip_keys):
-        f, b = backlit_cap(c, x, 521, 98, 62, (0.12, 0.125, 0.135), lg, kind=kind, icon_s=17, ink=(0.30, 0.30, 0.32),
-                           lit_color=(1, 1, 1), size=21 if lg else 20, r=9, cap_glow=0.0, ks=0.5, fnt='chakra-petch-700.ttf', bevel=3.5)
-        c.fill(sd_box(x + 22, 497, x + 38, 501, 1), (x + 18, 494, x + 42, 504), (0.02, 0.02, 0.02))
-        add(fn, b, led=(x + 30, 499, 6))
+        f, b = backlit_cap(c, x, 524, 106, 76, (0.17, 0.175, 0.19), lg, kind=kind, icon_s=22, ink=(0.80, 0.82, 0.86),
+                           lit_color=(1, 1, 1), size=27 if lg else 26, r=9, cap_glow=0.0, ks=0.5, fnt='chakra-petch-700.ttf', bevel=3.5)
+        c.fill(sd_box(x + 24, 489, x + 42, 493, 1), (x + 20, 486, x + 46, 496), (0.02, 0.02, 0.02))
+        add(fn, b, led=(x + 33, 491, 6.5))
 
     # ---- display bezel
     disp = (952, 118, 1536, 352)
@@ -141,10 +141,10 @@ def build():
     fkeys = [('BAND', 'BAND'), ('LOUD', 'LOUD'), ('EQ', 'EQ'), ('DISP', 'DISP'), ('MUTE', 'MUTE'), ('ILLUM', 'ILL')]
     for i, (fn, lg) in enumerate(fkeys):
         x = 1002 + i * 100
-        f, b = backlit_cap(c, x, 590, 88, 52, (0.13, 0.135, 0.145), lg, ink=(0.30, 0.30, 0.32), size=21, r=9, cap_glow=0.0,
+        f, b = backlit_cap(c, x, 604, 94, 64, (0.17, 0.175, 0.19), lg, ink=(0.80, 0.82, 0.86), size=26, r=9, cap_glow=0.0,
                            ks=0.5, fnt='chakra-petch-700.ttf', bevel=3.5, tracking=1)
-        c.fill(sd_box(x + 22, 566, x + 36, 569.5, 1), (x + 18, 562, x + 40, 573), (0.02, 0.02, 0.02))
-        add(fn, b, led=(x + 29, 567.5, 5.5))
+        c.fill(sd_box(x + 24, 566, x + 40, 570, 1), (x + 20, 562, x + 44, 574), (0.02, 0.02, 0.02))
+        add(fn, b, led=(x + 32, 568, 6))
 
     # ---- TREB / BASS levers
     c.text('TREB', 1652, 120, 'chakra-petch-600.ttf', 19, (0.68, 0.70, 0.74), anchor='cm', tracking=2)
@@ -162,13 +162,15 @@ def build():
     c.text('BASS', 1742, 120, 'chakra-petch-600.ttf', 19, (1, 1, 1), anchor='cm', tracking=2, layer='lit', gain=0.5, halo=4)
 
     # ---- seek keys + knob
-    f, b = backlit_cap(c, 1868, 590, 112, 66, (0.13, 0.135, 0.145), None, kind='seek_l', icon_s=17, ink=(0.30, 0.30, 0.32), r=10, cap_glow=0, ks=0.5, bevel=3.5)
+    f, b = backlit_cap(c, 1868, 596, 116, 76, (0.17, 0.175, 0.19), None, kind='seek_l', icon_s=22, ink=(0.80, 0.82, 0.86), r=10, cap_glow=0, ks=0.5, bevel=3.5)
     add('SEEK_DN', b)
-    f, b = backlit_cap(c, 1996, 590, 112, 66, (0.13, 0.135, 0.145), None, kind='seek_r', icon_s=17, ink=(0.30, 0.30, 0.32), r=10, cap_glow=0, ks=0.5, bevel=3.5)
+    f, b = backlit_cap(c, 1996, 596, 116, 76, (0.17, 0.175, 0.19), None, kind='seek_r', icon_s=22, ink=(0.80, 0.82, 0.86), r=10, cap_glow=0, ks=0.5, bevel=3.5)
     add('SEEK_UP', b)
     kb = knob(c, 1934, 362, 136, mark=-62, knurl=72)
     c.text('SETUP', 1934, 520, 'chakra-petch-600.ttf', 18, (0.62, 0.64, 0.68), anchor='cm', tracking=2)
     add('SETUP', (1934 - 130, 362 - 130, 1934 + 130, 362 + 130), shape='circle')
+
+    wjol_badge(c, 1244, 400, 156, 36, body=(0.10, 0.045, 0.03), edge=(0.80, 0.30, 0.12), c1=(1.0, 0.62, 0.15))
 
     # eyelet screws on the face
     for sx, sy in ((100, 102), (2072, 102), (100, 622), (2072, 622)):
