@@ -470,17 +470,17 @@ class RadioEngine private constructor(private val appContext: Context) {
             mediaId.startsWith(CD_PREFIX) -> {
                 val slot = mediaId.removePrefix(CD_PREFIX).toIntOrNull() ?: return
                 if (!cdUnit) return
-                setSource(Source.CD)
+                switchSource(Source.CD)
                 selectDisc(slot)
             }
             mediaId.startsWith(STATION_PREFIX) -> {
-                setSource(Source.RADIO)
+                switchSource(Source.RADIO)
                 val body = mediaId.removePrefix(STATION_PREFIX)
                 val index = body.substringBefore('@').toIntOrNull() ?: return
                 val requestedYear = body.substringAfter('@', "").takeIf { it in YEARS }
                 tune(index, requestedYear)
             }
-            mediaId.startsWith(YEAR_PREFIX) -> { setSource(Source.RADIO); changeYear(mediaId.removePrefix(YEAR_PREFIX)) }
+            mediaId.startsWith(YEAR_PREFIX) -> { switchSource(Source.RADIO); changeYear(mediaId.removePrefix(YEAR_PREFIX)) }
         }
     }
 
@@ -849,10 +849,10 @@ class RadioEngine private constructor(private val appContext: Context) {
     /** The faceplate on the dash changed; only the CD faceplate keeps CD mode. */
     fun onFaceplateModelChanged(id: String) {
         cdUnit = id == CD_FACEPLATE_ID
-        if (!cdUnit && source == Source.CD) setSource(Source.RADIO)
+        if (!cdUnit && source == Source.CD) switchSource(Source.RADIO)
     }
 
-    fun setSource(target: Source) {
+    fun switchSource(target: Source) {
         if (target == source) return
         if (target == Source.CD && !cdUnit) return
         stopCdSearch()
@@ -884,7 +884,7 @@ class RadioEngine private constructor(private val appContext: Context) {
         if (isPoweredOn) requestTune() else if (source == Source.RADIO) currentSong = null
     }
 
-    fun toggleSource() = setSource(if (source == Source.CD) Source.RADIO else Source.CD)
+    fun toggleSource() = switchSource(if (source == Source.CD) Source.RADIO else Source.CD)
 
     fun setCdAlbum(slot: Int, album: String) {
         if (slot !in 0 until CD_SLOTS) return
