@@ -41,9 +41,9 @@ import kotlin.math.roundToInt
 // scratched-disc effect. Albums are the subfolders of <song folder>/CDs.
 // ---------------------------------------------------------------------------
 @Composable
-fun CdChangerCard(engine: RadioEngine, text: Color, accent: Color, muted: Color) {
+fun CdChangerCard(engine: RadioEngine, text: Color, accent: Color, muted: Color, startOpen: Boolean = false) {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(startOpen) }
     var albums by remember { mutableStateOf<List<String>?>(null) }
     var rescan by remember { mutableStateOf(0) }
     val treeUri = engine.treeUri

@@ -267,6 +267,15 @@ fun WjolRadioApp(
         engine.stepStation(delta)
     }
 
+    // One path for every way of changing the faceplate: Setup tiles, the
+    // gallery and the hidden tap zones. It never changes the radio source.
+    fun chooseFaceplate(id: String) {
+        fpModel = id
+        engine.onFaceplateModelChanged(id)
+        appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_FP_MODEL, id).apply()
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
 
     // The photo themes replace the whole screen - picture plus real controls
@@ -425,6 +434,15 @@ fun WjolRadioApp(
     }
     } // end drawn-theme layout
 
+    if (theme.isPhoto && !showSetup) {
+        FaceplateTapZones(
+            current = if (FpModels.byId(fpModel) != null) fpModel else "",
+            model = FpModels.byId(fpModel),
+            onPick = { id -> chooseFaceplate(id) },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
     if (showSetup) {
         MaterialTheme(colorScheme = Pal90s.scheme) {
         SetupScreen(
@@ -449,12 +467,7 @@ fun WjolRadioApp(
                     .edit().putBoolean(KEY_FP_ALPINE, a).apply()
             },
             fpModel = if (FpModels.byId(fpModel) != null) fpModel else "",
-            onFpModel = { id ->
-                fpModel = id
-                engine.onFaceplateModelChanged(id)
-                appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit().putString(KEY_FP_MODEL, id).apply()
-            },
+            onFpModel = { id -> chooseFaceplate(id) },
             appVersion = appVersion,
             onDismiss = { showSetup = false },
             bg = Pal90s.bgTop, panel = Pal90s.panel, text = Pal90s.white,
@@ -681,6 +694,8 @@ fun SetupScreen(
     bg: Color, panel: Color, text: Color, accent: Color, muted: Color
 ) {
     val context = LocalContext.current
+    var galleryOpen by remember { mutableStateOf(false) }
+    var cdJump by remember { mutableStateOf(false) }
 
     var staticFx by remember { mutableStateOf(RadioEffects.staticEnabled) }
     var staticMinVol by remember { mutableStateOf(RadioEffects.staticMinVolume) }
@@ -851,6 +866,7 @@ fun SetupScreen(
 
             // ---- Two columns: a narrow strip for the library and faceplate,
             // and everything audio stacked down one wide column. ----
+Box(Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -886,23 +902,20 @@ fun SetupScreen(
                         accent = accent, text = text, muted = muted
                     )
 
-                    // Which head unit is on the dash. The first tile is the
-                    // original 90s WJOL unit; the rest are the v2.11.0 models.
+                    // Which head unit is on the dash: a button into the gallery.
                     Spacer(Modifier.height(14.dp))
-                    Text(
-                        "Faceplate model",
-                        color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    FaceplateTile("90s WJOL", "The original unit", R.drawable.headunit_k_on, fpModel.isEmpty()) {
-                        Sfx.click(context)
-                        onFpModel("")
-                    }
-                    FpModels.all.forEach { m ->
-                        FaceplateTile(m.title, m.blurb, m.thumb, fpModel == m.id) {
-                            Sfx.click(context)
-                            onFpModel(m.id)
-                        }
+                    val curEntry = FpGallery.entries.firstOrNull { it.id == fpModel } ?: FpGallery.entries[0]
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Pal90s.chip)
+                            .border(1.dp, Pal90s.pink, RoundedCornerShape(8.dp))
+                            .clickable { Sfx.click(context); galleryOpen = true }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text("Faceplate  ▶", color = Pal90s.pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("${curEntry.brand} ${curEntry.model}", color = Pal90s.lavender, fontSize = 10.sp, maxLines = 1)
                     }
 
                     // The glass styles, dash and preset-key look belong to the
@@ -944,7 +957,7 @@ fun SetupScreen(
                 // ===== Column 2 (wide): every audio section, stacked =====
                 SectionPanel(modifier = Modifier.weight(1f).fillMaxHeight(), panel = panel) {
                     if (fpModel == CD_FACEPLATE_ID) {
-                        CdChangerCard(engine, text, accent, muted)
+                        CdChangerCard(engine, text, accent, muted, startOpen = cdJump)
                         Spacer(Modifier.height(7.dp))
                     }
                     SubCard(
@@ -1230,6 +1243,20 @@ fun SetupScreen(
                     }
                 }
             }
+            if (galleryOpen) {
+                FaceplateGallery(
+                    engine = engine,
+                    current = fpModel,
+                    onBack = { galleryOpen = false },
+                    onSelect = { id ->
+                        if (id == CD_FACEPLATE_ID && engine.cdAlbums.all { it.isEmpty() }) cdJump = true
+                        onFpModel(id)
+                        galleryOpen = false
+                    }
+                )
+            }
+            }
+
         }
     }
 }
