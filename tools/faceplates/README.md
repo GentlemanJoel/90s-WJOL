@@ -20,8 +20,8 @@ this folder is how they are made. Nothing here runs on the phone or in CI.
 ```
 pip install numpy opencv-python pillow fonttools
 python3 fonts/fetch_fonts.py                   # once
-python3 build_models.py out korvan zentrix auraline halotek kyotex
-python3 gen_models.py out out korvan zentrix auraline halotek kyotex
+python3 build_models.py out korvan zentrix auraline halotek kyotex sonara
+python3 gen_models.py out out korvan zentrix auraline halotek kyotex sonara
 cp out/fpm_*.webp ../../app/src/main/res/drawable-nodpi/
 cp out/FpModels.kt out/DotFont.kt ../../app/src/main/java/com/joel/wjol/
 ```
@@ -31,7 +31,7 @@ Order of the ids in `gen_models.py` is the order of the tiles in Setup.
 ## Adding a model
 
 1. Copy the closest file in `models/`, change `id`, art, control rectangles and `spec['display']` (kind + rect).
-2. Pick a display kind: `SEG7`, `GFX`, `LCD7`, `DOT`, `SPEC` (see `FpDisplays.kt`). A new kind is a new function there plus one line in `drawDisplay`.
+2. Pick a display kind: `SEG7`, `GFX`, `LCD7`, `DOT`, `SPEC`, `VFD` (see `FpDisplays.kt`). A new kind is a new function there plus one line in `drawDisplay`.
 3. Control `fn` names the app understands: `P1`-`P6`, `PWR`, `EJECT`, `SETUP`, `ILLUM`, `BAND`, `LOUD`, `EQ`, `DISP`, `MUTE`,
-   `PSCAN`, `NR`, `MONO`, `REV`, `SEEK_DN`, `SEEK_UP` (`ModelFaceplate.act()`).
+   `PSCAN`, `NR`, `MONO`, `REV`, `SRC`, `RPT`, `RDM`, `SEEK_DN`, `SEEK_UP` (`ModelFaceplate.act()`).
 4. All coordinates are picture pixels; the app scales the picture to fit the screen, so a taller picture simply fits by height.
