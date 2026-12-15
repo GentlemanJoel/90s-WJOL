@@ -1,0 +1,6 @@
+fonts/node_modules/
+fonts/ttf/
+fonts/package-lock.json
+out/
+*.png
+__pycache__/

@@ -1,9 +1,34 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.10.0** (versionCode 18). 2.9.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.11.0** (versionCode 19). 2.10.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Model faceplates: five new head units (2.11.0)
+
+Setup > **Faceplate model** now lists the original unit ("90s WJOL") plus five new ones. Each is a different fake brand with its own look, display, accent color and extra keys. All sit on the same black surround. The Faceplate 1/2/3, size and preset chips only show for the original unit.
+
+| Model | Style | Glass | Default light | Specials |
+|---|---|---|---|---|
+| **KORVAN KX-7190** | Black + chrome, Alpine-style cassette deck | `SEG7` red/orange LED digits + dot line | Ember | Animated cassette reels, TREB/BASS levers (drag, tap to jump, double-tap to center), REV key |
+| **ZENTRIX ZX-6000** | Brushed silver, Pioneer-style | `GFX` low-res pixel graphic: big dot digits, retro sunset scene, 12-band spectrum | Blue | Spectrum bars with falling peaks, pixel grid overlay |
+| **AURALINE AL-390** | Translucent smoked-blue, Kenwood-style | `LCD7` positive LCD: dark ink on a backlight that follows ILLUM, ghost segments, mini analyzer | Cyan | Backlight color changes with ILLUM (cyan, amber, green...) |
+| **HALOTEK HX-82** | Matte black, Blaupunkt-style | `DOT` two lines of 5x7 dot matrix, big frequency + call letters, status tag block | Amber | Dial-scale dots around the knob |
+| **KYOTEX KD-770** | Graphite **double-DIN** (tall), Kenwood-MD-style | `SPEC` big 12-band, 16-segment analyzer with peak hold | Violet | Decorative MiniDisc slot, new tall mount picture, picture fits by height |
+
+**Keys on the models** (`ModelFaceplate.act()`): P1-P6 select station (work even when off); PWR; EJECT (same slide/fade as the original, empty mount shown underneath); SETUP (the knob); ILLUM cycles 8 lamp colors (works when off; saved per model); with the radio on: **BAND** next year, **LOUD** (+4 dB at 80 Hz, +3 dB at 10 kHz), **EQ** FLAT/ROCK/POPS/JAZZ/NEWS/CLASSIC, **DISP** four glass modes (call letters / genre / full with scrolling artist - song / clock), **MUTE** (silences without pausing; lets go on power off), **P.SCAN** (next preset every 5 s until another key), **NR** (static bursts come through at 35%), **MONO** (folds L+R), **REV** (KORVAN, reels only), SEEK keys (tap = step, hold = scan, unchanged). LEDs show PWR, P.SCAN, NR, MONO, REV, LOUD, EQ and MUTE state; BAND/DISP/ILLUM light while pressed. Every key press flashes a message on the glass for 1.8 s. The playing preset gets a tinted overlay.
+
+**How it is built**
+- Per model four pictures: `fpm_<id>_base.webp` (powered-off chassis), `_lit.webp` (grayscale additive layer, drawn with `BlendMode.Plus` and tinted by ILLUM), `_glass.webp` (RGBA glare), `_thumb.webp` (Setup tile). Everything that moves or changes is drawn live on top: display, cassette reels, LEDs, lever caps, pressed state.
+- Specs are generated into `FpModels.kt` (do not hand-edit) from `tools/faceplates` (see its README). Positions are picture pixels; the composable scales the picture to fit the screen.
+- New files: `FpTypes.kt` (data classes, `FpTints`), `FpModels.kt` + `DotFont.kt` (generated), `FpDisplay.kt` (7-seg, dot-matrix, cassette, LED, lever primitives), `FpDisplays.kt` (one function per glass kind, `DispCtx`, `drawDisplay` picks by `FpDisp.kind`), `ModelFaceplate.kt` (the screen), `AudioExtras.kt` (`FaceFx`, `FaceEqProcessor`, `SpectrumTapProcessor`).
+- A ~30 fps tick (`LaunchedEffect`) runs only while the unit is on, mounted, Setup closed and something animates (reels, spectrum, scrolling text).
+- **Audio chain is now Static -> Lo-Fi -> Tone -> FaceEq -> CommercialGain -> SpectrumTap.** The spectrum tap (Goertzel, 12 bands, 2048-sample blocks) only does its sums while a display that shows it is on screen (`FaceFx.spectrumWanted`).
+- RadioEngine gained `muted`, `setMute()`, `toggleMute()`. (The function is `setMute`, not `setMuted`: the latter clashes with the property setter on the JVM and failed the first CI run.)
+- Preference keys: `faceplate_model` (empty = original unit), `fpm_tint_<id>`, `fpm_disp_<id>`, `fxf_mono`, `fxf_loud`, `fxf_nr`, `fxf_eq`.
+- Double-DIN: picture 2172 x 1158 (`headunit_dd_mount.webp` is its mount, built by `tools/faceplates/build_dd_mount.py`). On a wide screen it is height-limited, so the sides stay black.
+- Added `tools/faceplates` (the picture and spec generator). Fonts are not committed; `fonts/fetch_fonts.py` downloads them.
 
 ### Knob and slider realigned, one dash choice, smaller plate text, 90s Setup (2.10.0)
 
@@ -377,6 +402,11 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `Updater.kt` | In-app update check, download and install (GitHub Releases). |
 | `Sfx.kt` | One-shot SoundPool wrapper - click, crackle, station blip, latch, eject. |
 | `HuLayouts.kt` | **New (2.7.0), generated.** Dash choices (vinyl / black): pictures plus control positions. |
+| `ModelFaceplate.kt`, `FpDisplays.kt`, `FpDisplay.kt`, `FpTypes.kt` | **New (2.11.0).** Model faceplate screen, per-kind glass drawing, drawing primitives, data classes. |
+| `FpModels.kt`, `DotFont.kt` | **New (2.11.0), generated** by `tools/faceplates/gen_models.py`. |
+| `AudioExtras.kt` | **New (2.11.0).** MONO / LOUD / EQ processor, spectrum tap, `FaceFx` settings. |
+| `res/drawable-nodpi/fpm_*`, `headunit_dd_mount.webp` | **New (2.11.0).** Four pictures per model, plus the double-DIN mount. |
+| `tools/faceplates/` | **New (2.11.0).** Picture + spec generator, display simulator, font fetcher. |
 | `SetupTheme.kt` | **New (2.10.0).** Setup's 90s palette (`Pal90s`), header logo, stripe, chips, slider/switch colors, confetti. |
 | `res/drawable-nodpi/headunit_off.webp`, `headunit_k_*.webp` | Baked powered-off picture; black-surround on/off/mount pictures. (The car-size `c1..c3` and flipped `kf` pictures were deleted in 2.10.0.) |
 | `res/raw/sfx_latch.wav`, `sfx_eject.wav` | **New (2.7.0).** Synthesized. |
@@ -403,7 +433,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 ## Open backlog
 0. ~~In-app updater~~ - done in 2.6.0 (needs a public repo).
 0b. ~~Car-mode faceplate~~ - sizes 2-4 judged too chunky; 2.8.0 added a black surround and a flipped layout. In 2.10.0 Joel chose the black surround with the original (unflipped) layout; the other sizes were removed.
-0e. **Planned 2.11.0 - new 90s faceplates** (Joel, Dec 14): more faceplate designs from popular 90s brands and styles, all on the same black surround, each with an original fake company name, its own accent color, extra buttons where they make sense (LOUD, MONO, EQ presets, DISP, ILLUM, P.SCAN, BAND), a cassette-deck version, a tall double-DIN version, and an advanced Pioneer-style one with a low-resolution graphic display. Picked in Setup with thumbnails.
+0e. ~~New 90s faceplates~~ - done in 2.11.0 (KORVAN, ZENTRIX, AURALINE, HALOTEK, KYOTEX). A sixth, the CD changer, is 2.12.0 below. Ideas not done: more brands, a real tape-motion sound for REV, a second page of EQ presets, per-model default station tint chosen in Setup.
 0f. **Planned 2.12.0 - 6-disc CD changer** (Joel, Dec 14): a dedicated changer faceplate. Six discs, one per preset key 1-6. Albums come from a `CDs` folder inside the song folder, one subfolder per album, and Setup assigns an album to each slot. The radio stays reachable (source switch). CD audio is cleaner than radio (no static); an optional scratch/skip effect for a damaged disc is configured with sliders like the static ones. Track up/down is allowed in CD mode (an explicit exception to the old "no song skip" rule).
 0c. ~~Launcher icon crops the logo~~ - 2.8.0 was still cut off (its crop clipped the "9"); redone in 2.9.0 with the full art. Joel to confirm.
 0d. S22 mirroring notes: Screen2Auto/AA Mirror were reinstalled with KingInstaller + Shizuku and now work; touch needs Screen2Auto > Other settings > Alternative touch profile 3 (Honor/Asus). Share "Entire screen", not a single app.
@@ -424,6 +454,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
    pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.11.0: compile-checked by GitHub Actions only. **Nothing has been seen or heard on a phone.** Layouts were checked with a Python port of the display code (`tools/faceplates/sim_display.py`), not the real renderer. Riskiest bits: touch boxes lining up with the pictured keys on each model (and on the double-DIN, which is centered and height-limited), the spectrum scaling (floor -72 dB, 52 dB range, +3 dB/octave tilt are guesses), reel speed, the LOUD/EQ presets by ear, and Setup's tile list (six tiles, thumbnails are `FillWidth`, so the tall KYOTEX tile is taller). Display text that is longer than its slot shrinks (call letters, genre); the hidden station's long name falls back to its call letters.
 - 2.10.0: the new knob/slider pictures and the 90s Setup were checked as images and by a syntax-only parse; the compile is the GitHub Actions run. Nothing has been seen on a phone. Setup's added stripe replaces 3 dp of header spacing (total header height unchanged) - check the four collapsed cards still fit on the S22 without scrolling.
 - 2.9.0: pictures checked as images only; the one-layer eject animation and the new key positions have not been seen on a phone. Car sizes 2-4 show a faint column seam in the metal beside the eject key (the column is warped separately).
 - 2.7.0 is NOT compiled - the build sandbox has no Android SDK, so unlike earlier versions this was only read through, not type-checked. Expect to look at the first GitHub Actions run. Riskiest bits: `HeadUnit.kt` (oversized picture via `wrapContentSize(unbounded = true)`) and the generated `HuLayouts.kt`.
@@ -471,7 +502,9 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - Song folder layout: `<root>/<Year>/<Genre>/Artist - Song.mp3`; commercials in `<root>/Commercials/`.
 - Preset order is dial order (low to high). Adding a station means inserting it at its sorted slot, and the saved per-slot settings then need a migration like `migrateStationOrder`.
 - Genre folders: Country, Pop, Alternative Rock, Grunge, R&B, Hip-Hop.
-- No song skip anywhere - only station presets and station up/down.
+- No song skip anywhere - only station presets and station up/down. (Planned exception: track up/down on the CD changer faceplate in 2.12.0.)
+- Model faceplates carry invented brands only (KORVAN, ZENTRIX, AURALINE, HALOTEK, KYOTEX; SONARA is next). No real manufacturer names, logos or wordmarks on any picture. Reference photos Joel supplied were used for style only.
+- A model faceplate is one `FpModel` row in the generated `FpModels.kt`; the order of ids passed to `gen_models.py` is the order of Setup's tiles. Glass kinds are `SEG7`, `GFX`, `LCD7`, `DOT`, `SPEC`.
 - Android Auto shows Google's media player; a custom car screen would need the map-surface workaround (Route C) and is not planned. The app's only picture on the car screen is the square now-playing art.
 - Faceplate pictures carry no real manufacturer name, logo or wordmark.
 - Photo themes share one picture and differ only in what the glass shows (`GlassStyle` in `HeadUnit.kt`). Adding a third variant is a line in that function plus an enum entry. The plate reads 90s WJOL; eject is the key at the top left (2.7.0).
