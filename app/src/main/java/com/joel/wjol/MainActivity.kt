@@ -821,14 +821,14 @@ fun SetupScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, Pal90s.teal.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                        .border(0.5.dp, Pal90s.teal.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
                         .clickable {
                             Sfx.click(context)
                             Updater.onTap(context)
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
-                    Text(Updater.label(), color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(Updater.label(), color = Pal90s.teal, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
                 Box(
@@ -839,13 +839,13 @@ fun SetupScreen(
                             Sfx.click(context)
                             onDismiss()
                         }
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
-                    Text("CLOSE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("CLOSE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 }
             }
 
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(7.dp))
             StripeBar()
             Spacer(Modifier.height(4.dp))
 
@@ -1305,11 +1305,7 @@ fun SubCard(
                     )
             )
             if (checked != null && onCheckedChange != null) {
-                Switch(
-                    checked = checked,
-                    onCheckedChange = onCheckedChange,
-                    colors = setupSwitchColors()
-                )
+                SetupSwitch(checked, onCheckedChange)
             }
             if (onExpandToggle != null) {
                 Text(
@@ -1360,12 +1356,14 @@ fun YearDropdown(
             Text(currentYear, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text("▼", color = muted, fontSize = 10.sp)
         }
-        BrandedMenu(expanded = expanded, onDismiss = { expanded = false }) {
+        BrandedMenu(expanded = expanded, onDismiss = { expanded = false }, modifier = Modifier.width(84.dp)) {
             YEARS.forEach { y ->
                 DropdownMenuItem(
                     text = {
                         Text(
                             y,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             color = if (y == currentYear) accent else text,
                             fontSize = 14.sp,
                             fontWeight = if (y == currentYear) FontWeight.Bold else FontWeight.Normal
@@ -1389,12 +1387,13 @@ fun YearDropdown(
 fun BrandedMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        modifier = Modifier
+        modifier = modifier
             .background(Pal90s.panel)
             .border(1.dp, Pal90s.pink.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
         content = content
@@ -1425,11 +1424,7 @@ fun FxToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = text, fontSize = 14.sp)
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = setupSwitchColors()
-        )
+        SetupSwitch(checked, onCheckedChange)
     }
 }
 

@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -79,7 +82,7 @@ fun SetupLogo() {
         Text(
             text = "90s",
             color = Pal90s.yellow,
-            fontSize = 24.sp,
+            fontSize = 32.sp,
             fontWeight = FontWeight.Black,
             fontStyle = FontStyle.Italic,
             style = TextStyle(shadow = Shadow(Pal90s.pink, Offset(3f, 3f), 0f))
@@ -88,7 +91,7 @@ fun SetupLogo() {
         Text(
             text = "WJOL",
             color = Pal90s.white,
-            fontSize = 24.sp,
+            fontSize = 32.sp,
             fontWeight = FontWeight.Black,
             fontStyle = FontStyle.Italic,
             style = TextStyle(shadow = Shadow(Pal90s.violet, Offset(3f, 3f), 0f))
@@ -180,13 +183,26 @@ fun setupSliderColors() = SliderDefaults.colors(
 
 @Composable
 fun setupSwitchColors() = SwitchDefaults.colors(
-    checkedThumbColor = Pal90s.white,
-    checkedTrackColor = Pal90s.pink,
+    checkedThumbColor = Pal90s.pink,
+    checkedTrackColor = Pal90s.chip,
     checkedBorderColor = Pal90s.pink,
-    uncheckedThumbColor = Pal90s.lavender,
+    uncheckedThumbColor = Color(0xFFB4B2C0),
     uncheckedTrackColor = Pal90s.chip,
     uncheckedBorderColor = Pal90s.violet
 )
+
+/** Compact toggle: the stock switch scaled down, laid out at its smaller size. */
+@Composable
+fun SetupSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Box(Modifier.size(width = 38.dp, height = 22.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = setupSwitchColors(),
+            modifier = Modifier.requiredSize(52.dp, 32.dp).scale(0.72f)
+        )
+    }
+}
 
 /**
  * Faint Memphis confetti in the lower right of a panel: a zigzag, an outlined
