@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.ShaderBrush
@@ -62,7 +63,7 @@ private fun grainTile(): ImageBitmap {
         }
         bmp.setPixel(x, y, argb)
     }
-    return androidx.compose.ui.graphics.asImageBitmap(bmp)
+    return bmp.asImageBitmap()
 }
 
 /**
