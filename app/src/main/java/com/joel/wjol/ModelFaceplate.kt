@@ -569,6 +569,7 @@ fun ModelFaceplate(
         }
 
         // ---- Touch targets ----
+        androidx.compose.runtime.key(model.id) {
         for (c in model.ctls) {
             when (c.fn) {
                 "SEEK_DN", "SEEK_UP" -> {
@@ -596,7 +597,10 @@ fun ModelFaceplate(
             }
         }
 
+        }
+
         // Slide levers: drag to set, tap to jump, double-tap to centre.
+        androidx.compose.runtime.key(model.id) {
         for (lv in model.levers) {
             val topOfTravel = lv.slot.t + lv.capH / 2f
             val travel = lv.slot.h - lv.capH
@@ -641,6 +645,7 @@ fun ModelFaceplate(
                         )
                     }
             )
+        }
         }
     }
 }

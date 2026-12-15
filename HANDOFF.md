@@ -1,9 +1,12 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.13.0** (versionCode 21). 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.13.1** (versionCode 22). 2.13.0, 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### 2.13.1 bug fix
+- After switching faceplates, touch boxes kept the old model's key actions (Compose reused the boxes by position, so the key at the same list index fired the old model's function; e.g. EJECT opened Setup). Touch targets and levers in `ModelFaceplate.kt` are now wrapped in `key(model.id)`.
 
 ### Setup polish, faceplate gallery, tap zones, surrounds, art pass (2.13.0)
 
