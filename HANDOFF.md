@@ -1,9 +1,20 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.12.0** (versionCode 20). 2.11.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.13.0** (versionCode 21). 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### Setup polish, faceplate gallery, tap zones, surrounds, art pass (2.13.0)
+
+- **Setup header**: logo 24 -> 32 sp; Check for update is smaller (10 sp, 0.5 dp border, no icon); CLOSE is smaller (11 sp) with 7 dp above the stripe. **Year menu** is 84 dp wide with centered years. **Toggles** (`SetupSwitch` in `SetupTheme.kt`) are 38 x 22 dp, dark track, violet border, gray thumb; pink border and thumb when on.
+- **Faceplate gallery** (`FaceplateGallery.kt`): Setup > left column > **Faceplate** button opens a screen under the header + stripe. Two-column grid of large pictures with brand and model, ACTIVE tag, pink highlight, **SELECT** (enabled when a different unit is highlighted) and **BACK**. Picking SONARA with no discs assigned closes the gallery and opens the CD Changer card (`CdChangerCard(startOpen = true)`); the SONARA tile says "6 discs empty, tap to set up". The old tile list is gone from Setup. Gallery order = original unit, then `FpModels.all` order.
+- **Hidden tap zones** (`FaceplateTapZones`): a row of invisible zones along the bottom of the screen, height = the black strip under the unit (min 34 dp). Zone 1 cycles to the next faceplate; zones 2..N+1 jump to one faceplate each in gallery order. They only call `chooseFaceplate`, which never switches the source to CD; leaving SONARA forces the radio back (`onFaceplateModelChanged`). Not drawn, no sound.
+- **Surround picker** (`Surround.kt`, in the gallery): Glossy black (current, draws nothing), Gray vinyl, Dark gray vinyl, Dash panel (small heating/cooling buttons and a vent slot in the band under the unit). Drawn in code over everything outside a rounded hole at the unit, with a tiny repeating grain; no new pictures. Pref `surround`. Applies to every model and to the original unit when its layout is the black one.
+- **Art**: KORVAN strip, function and seek keys larger with bright legends; ZENTRIX right-hand keys (168 x 82) and seek keys larger, brighter legends; AURALINE nine keys 172 x 78 with 29 px legends. KYOTEX unchanged except the badge. **90s WJOL badge** (`wjol_badge` in `fpkit.py`) on every model, styled per model; the glass shows "90s WJOL" in the message row whenever it is not in song mode.
+- **New 7th faceplate: DELCOR DC-190** (`tools/faceplates/models/delcor.py`): plain 1990 factory radio, gray plastic, small LCD with chunky digits and an uneven amber backlight, cassette slot, stubby keys, paper WJOL sticker. No ILLUM key; default light amber.
+- **Original unit**: the dark smear under (and left of) the settings knob is removed from `headunit_k_on/off.webp` (inpaint + brushed-metal patch).
+- Gallery state, `chooseFaceplate` (single path for Setup, gallery, tap zones) and the surround overlay live in `MainActivity.kt`.
 
 ### CD changer: SONARA CD-6 faceplate (2.12.0)
 
@@ -423,6 +434,8 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `Sfx.kt` | One-shot SoundPool wrapper - click, crackle, station blip, latch, eject. |
 | `HuLayouts.kt` | **New (2.7.0), generated.** Dash choices (vinyl / black): pictures plus control positions. |
 | `CdSetup.kt` | **New (2.12.0).** Setup card: album per disc, scratched-disc sliders. |
+| `FaceplateGallery.kt` | **New (2.13.0).** Gallery screen, `FpGallery` order, hidden tap zones. |
+| `Surround.kt` | **New (2.13.0).** Four surrounds, drawn in code; `SurroundState`. |
 | `ModelFaceplate.kt`, `FpDisplays.kt`, `FpDisplay.kt`, `FpTypes.kt` | **New (2.11.0).** Model faceplate screen, per-kind glass drawing, drawing primitives, data classes. |
 | `FpModels.kt`, `DotFont.kt` | **New (2.11.0), generated** by `tools/faceplates/gen_models.py`. |
 | `AudioExtras.kt` | **New (2.11.0).** MONO / LOUD / EQ processor, spectrum tap, `FaceFx` settings. |
@@ -454,7 +467,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 ## Open backlog
 0. ~~In-app updater~~ - done in 2.6.0 (needs a public repo).
 0b. ~~Car-mode faceplate~~ - sizes 2-4 judged too chunky; 2.8.0 added a black surround and a flipped layout. In 2.10.0 Joel chose the black surround with the original (unflipped) layout; the other sizes were removed.
-0e. ~~New 90s faceplates~~ - done in 2.11.0 (KORVAN, ZENTRIX, AURALINE, HALOTEK, KYOTEX). A sixth, the CD changer, is 2.12.0 below. Ideas not done: more brands, a real tape-motion sound for REV, a second page of EQ presets, per-model default station tint chosen in Setup.
+0e. ~~New 90s faceplates~~ - done in 2.11.0 (KORVAN, ZENTRIX, AURALINE, HALOTEK, KYOTEX). A sixth, the CD changer, is 2.12.0 below; a seventh (DELCOR DC-190, plain 1990 radio) and a gallery, tap zones and surrounds are 2.13.0. Ideas not done: more brands, a real tape-motion sound for REV, a second page of EQ presets, per-model default station tint chosen in Setup.
 0f. ~~6-disc CD changer~~ - done in 2.12.0 (SONARA). Ideas not done: intro scan, disc names on the glass, a CD spin sound / changer whirr, album art on Android Auto, a per-disc "damaged" toggle.
 0c. ~~Launcher icon crops the logo~~ - 2.8.0 was still cut off (its crop clipped the "9"); redone in 2.9.0 with the full art. Joel to confirm.
 0d. S22 mirroring notes: Screen2Auto/AA Mirror were reinstalled with KingInstaller + Shizuku and now work; touch needs Screen2Auto > Other settings > Alternative touch profile 3 (Honor/Asus). Share "Entire screen", not a single app.
@@ -475,6 +488,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
    pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.13.0: CI compile only, **nothing seen on a phone**. Risks: the tap-zone strip height on each faceplate and on the original unit (may overlap the lowest keys on some screens; the minimum is 34 dp), the surround overlay's rounded hole against each picture (a 1-2 px seam is possible), the Dash panel buttons' spacing on narrow bands, the knob-shadow repair on the original unit (clone patch, check the brushed grain), the DELCOR uneven glow, and the "90s WJOL" row text on SEG7 and LCD7 glass (they may not show a message row at all).
 - 2.12.0: CI compile only, **nothing heard or seen on a phone**. Risks: the CD changer end to end (SAF album listing, track order, resume), the scratched-disc sound (event loudness, skip loop length), search snippets (140 ms ticks may feel choppy), the VFD layout (checked by eye only, not simulated), Android Auto CD tab, source switch while a station is loading. The SONARA key `SRC` only works while the unit is on. A disc with no album shows NO DISC.
 - 2.11.0: compile-checked by GitHub Actions only. **Nothing has been seen or heard on a phone.** Layouts were checked with a Python port of the display code (`tools/faceplates/sim_display.py`), not the real renderer. Riskiest bits: touch boxes lining up with the pictured keys on each model (and on the double-DIN, which is centered and height-limited), the spectrum scaling (floor -72 dB, 52 dB range, +3 dB/octave tilt are guesses), reel speed, the LOUD/EQ presets by ear, and Setup's tile list (six tiles, thumbnails are `FillWidth`, so the tall KYOTEX tile is taller). Display text that is longer than its slot shrinks (call letters, genre); the hidden station's long name falls back to its call letters.
 - 2.10.0: the new knob/slider pictures and the 90s Setup were checked as images and by a syntax-only parse; the compile is the GitHub Actions run. Nothing has been seen on a phone. Setup's added stripe replaces 3 dp of header spacing (total header height unchanged) - check the four collapsed cards still fit on the S22 without scrolling.
@@ -525,8 +539,8 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - Preset order is dial order (low to high). Adding a station means inserting it at its sorted slot, and the saved per-slot settings then need a migration like `migrateStationOrder`.
 - Genre folders: Country, Pop, Alternative Rock, Grunge, R&B, Hip-Hop.
 - No song skip anywhere - only station presets and station up/down. Exception (2.12.0): on the CD changer track up/down, search, RPT and RDM exist, because a disc is not a broadcast.
-- Model faceplates carry invented brands only (KORVAN, ZENTRIX, AURALINE, HALOTEK, KYOTEX; SONARA is next). No real manufacturer names, logos or wordmarks on any picture. Reference photos Joel supplied were used for style only.
-- A model faceplate is one `FpModel` row in the generated `FpModels.kt`; the order of ids passed to `gen_models.py` is the order of Setup's tiles. Glass kinds are `SEG7`, `GFX`, `LCD7`, `DOT`, `SPEC`.
+- Model faceplates carry invented brands only (KORVAN, ZENTRIX, AURALINE, HALOTEK, KYOTEX, SONARA, DELCOR). No real manufacturer names, logos or wordmarks on any picture. Reference photos Joel supplied were used for style only.
+- A model faceplate is one `FpModel` row in the generated `FpModels.kt`; the order of ids passed to `gen_models.py` is the order of Setup's tiles. Glass kinds are `SEG7`, `GFX`, `LCD7`, `DOT`, `SPEC`, `VFD`. The gallery and the hidden tap zones follow the same order (`FpGallery.entries`). Any change of faceplate goes through `chooseFaceplate` and never switches the source to CD.
 - Android Auto shows Google's media player; a custom car screen would need the map-surface workaround (Route C) and is not planned. The app's only picture on the car screen is the square now-playing art.
 - Faceplate pictures carry no real manufacturer name, logo or wordmark.
 - Photo themes share one picture and differ only in what the glass shows (`GlassStyle` in `HeadUnit.kt`). Adding a third variant is a line in that function plus an enum entry. The plate reads 90s WJOL; eject is the key at the top left (2.7.0).
