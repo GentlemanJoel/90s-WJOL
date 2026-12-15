@@ -1,9 +1,29 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.11.0** (versionCode 19). 2.10.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.12.0** (versionCode 20). 2.11.0 is released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### CD changer: SONARA CD-6 faceplate (2.12.0)
+
+A sixth model, **SONARA CD-6** (black stack unit, multicolor VFD, `VFD` glass kind). Select it in Setup > Faceplate model. It is the only faceplate with the changer; picking any other model puts the unit back on the radio.
+
+**Using it**
+- **SRC** key switches TUNER / CD. In CD the preset keys **1-6 are the six discs**; in TUNER they are the stations as before. The radio stays one key away, and its stations keep their own timelines while a disc plays.
+- **Seek keys** = track down / up (tap; down within the first 3 s of a track goes to the previous one, later it restarts the track). **Hold** = fast search (short audible snippets every 140 ms, forward or back); release to resume. At the end of a track it rolls into the next.
+- **RPT** cycles off / repeat disc / repeat track. **RDM** = random track within the disc. At the end of a disc the changer moves on to the next loaded disc (wraps), unless RPT is on.
+- Each disc remembers its track and position (also across restarts). Power off keeps them.
+- DISP mode 4 shows the clock. The row at the bottom scrolls `artist - title`.
+- Android Auto: a third tab **CD Changer** (only while SONARA is selected) lists Disc 1-6; skip next/previous = track up/down while on CD. Picking a station or year in the car goes back to radio.
+
+**Albums**: `<song folder>/CDs/<album>/*.mp3`, one subfolder per album, played in natural file-name order. Names like `01 - Title.mp3`, `01. Title.mp3` or `Artist - Title.mp3` are parsed (leading track number removed; an album folder named `Artist - Album` supplies the artist). Setup > **CD Changer** card (only while SONARA is selected) assigns an album to each disc with a dropdown, plus **Rescan CDs folder**.
+
+**Sound**: in CD mode Static and Lo-Fi are bypassed completely (`RadioEffects.cdMode`); no commercials. Tone, EQ, LOUD, MONO still apply.
+
+**Scratched disc** (Setup > CD Changer > Scratched disc, off by default): `CdDamageProcessor`, first in the chain. Works like the static sliders: **Damaged time** (share of every 5 minutes, 0-30%), **Glitch length** (0.05-5 s), **Harshness**. Events: ticks (clicks), gating (chopped sound), skip (the last 30-180 ms repeats), crunch (digital hash). Higher harshness shifts the mix toward skip and crunch.
+
+**Code**: `RadioEngine` has `source`, `cdSlot`, `cdAlbums`, `cdTrack`, `cdTrackCount`, `cdRepeat`, `cdRandom`, `cdSearchDir`, `cdUnit`; `setSource`, `selectDisc`, `setCdAlbum`, `cdStepTrack`, `cdAutoNext`, `startCdSearch`. `selectStation` and `stepStation` are source-aware, so Android Auto and the steering wheel work with no changes. New `CdCache` in `Library.kt`, `CdSetup.kt` (Setup card), `VFD` glass in `FpDisplays.kt`, `tools/faceplates/models/sonara.py`. New prefs: `source`, `cd_slot`, `cd_album_<n>`, `cd_trk_<n>`, `cd_pos_<n>`, `cd_repeat`, `cd_random`, `fx_cd_dmg*`. Audio chain is now CdDamage -> Static -> Lo-Fi -> Tone -> FaceEq -> CommercialGain -> SpectrumTap.
 
 ### Model faceplates: five new head units (2.11.0)
 
@@ -402,6 +422,7 @@ Every group should now sit on screen at once. The collapse chevrons stay as an e
 | `Updater.kt` | In-app update check, download and install (GitHub Releases). |
 | `Sfx.kt` | One-shot SoundPool wrapper - click, crackle, station blip, latch, eject. |
 | `HuLayouts.kt` | **New (2.7.0), generated.** Dash choices (vinyl / black): pictures plus control positions. |
+| `CdSetup.kt` | **New (2.12.0).** Setup card: album per disc, scratched-disc sliders. |
 | `ModelFaceplate.kt`, `FpDisplays.kt`, `FpDisplay.kt`, `FpTypes.kt` | **New (2.11.0).** Model faceplate screen, per-kind glass drawing, drawing primitives, data classes. |
 | `FpModels.kt`, `DotFont.kt` | **New (2.11.0), generated** by `tools/faceplates/gen_models.py`. |
 | `AudioExtras.kt` | **New (2.11.0).** MONO / LOUD / EQ processor, spectrum tap, `FaceFx` settings. |
@@ -434,7 +455,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 0. ~~In-app updater~~ - done in 2.6.0 (needs a public repo).
 0b. ~~Car-mode faceplate~~ - sizes 2-4 judged too chunky; 2.8.0 added a black surround and a flipped layout. In 2.10.0 Joel chose the black surround with the original (unflipped) layout; the other sizes were removed.
 0e. ~~New 90s faceplates~~ - done in 2.11.0 (KORVAN, ZENTRIX, AURALINE, HALOTEK, KYOTEX). A sixth, the CD changer, is 2.12.0 below. Ideas not done: more brands, a real tape-motion sound for REV, a second page of EQ presets, per-model default station tint chosen in Setup.
-0f. **Planned 2.12.0 - 6-disc CD changer** (Joel, Dec 14): a dedicated changer faceplate. Six discs, one per preset key 1-6. Albums come from a `CDs` folder inside the song folder, one subfolder per album, and Setup assigns an album to each slot. The radio stays reachable (source switch). CD audio is cleaner than radio (no static); an optional scratch/skip effect for a damaged disc is configured with sliders like the static ones. Track up/down is allowed in CD mode (an explicit exception to the old "no song skip" rule).
+0f. ~~6-disc CD changer~~ - done in 2.12.0 (SONARA). Ideas not done: intro scan, disc names on the glass, a CD spin sound / changer whirr, album art on Android Auto, a per-disc "damaged" toggle.
 0c. ~~Launcher icon crops the logo~~ - 2.8.0 was still cut off (its crop clipped the "9"); redone in 2.9.0 with the full art. Joel to confirm.
 0d. S22 mirroring notes: Screen2Auto/AA Mirror were reinstalled with KingInstaller + Shizuku and now work; touch needs Screen2Auto > Other settings > Alternative touch profile 3 (Honor/Asus). Share "Entire screen", not a single app.
 1. Confirm Android Auto in the Traverse (the build is green and installs; in-car behavior still unconfirmed).
@@ -454,6 +475,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
    pipeline. He said he will make it himself later.
 
 ## Known bugs / untested
+- 2.12.0: CI compile only, **nothing heard or seen on a phone**. Risks: the CD changer end to end (SAF album listing, track order, resume), the scratched-disc sound (event loudness, skip loop length), search snippets (140 ms ticks may feel choppy), the VFD layout (checked by eye only, not simulated), Android Auto CD tab, source switch while a station is loading. The SONARA key `SRC` only works while the unit is on. A disc with no album shows NO DISC.
 - 2.11.0: compile-checked by GitHub Actions only. **Nothing has been seen or heard on a phone.** Layouts were checked with a Python port of the display code (`tools/faceplates/sim_display.py`), not the real renderer. Riskiest bits: touch boxes lining up with the pictured keys on each model (and on the double-DIN, which is centered and height-limited), the spectrum scaling (floor -72 dB, 52 dB range, +3 dB/octave tilt are guesses), reel speed, the LOUD/EQ presets by ear, and Setup's tile list (six tiles, thumbnails are `FillWidth`, so the tall KYOTEX tile is taller). Display text that is longer than its slot shrinks (call letters, genre); the hidden station's long name falls back to its call letters.
 - 2.10.0: the new knob/slider pictures and the 90s Setup were checked as images and by a syntax-only parse; the compile is the GitHub Actions run. Nothing has been seen on a phone. Setup's added stripe replaces 3 dp of header spacing (total header height unchanged) - check the four collapsed cards still fit on the S22 without scrolling.
 - 2.9.0: pictures checked as images only; the one-layer eject animation and the new key positions have not been seen on a phone. Car sizes 2-4 show a faint column seam in the metal beside the eject key (the column is warped separately).
@@ -502,7 +524,7 @@ Keeping the PNG as-is would have cost 2.8 MB; WebP quality 90 is 374 KB for the 
 - Song folder layout: `<root>/<Year>/<Genre>/Artist - Song.mp3`; commercials in `<root>/Commercials/`.
 - Preset order is dial order (low to high). Adding a station means inserting it at its sorted slot, and the saved per-slot settings then need a migration like `migrateStationOrder`.
 - Genre folders: Country, Pop, Alternative Rock, Grunge, R&B, Hip-Hop.
-- No song skip anywhere - only station presets and station up/down. (Planned exception: track up/down on the CD changer faceplate in 2.12.0.)
+- No song skip anywhere - only station presets and station up/down. Exception (2.12.0): on the CD changer track up/down, search, RPT and RDM exist, because a disc is not a broadcast.
 - Model faceplates carry invented brands only (KORVAN, ZENTRIX, AURALINE, HALOTEK, KYOTEX; SONARA is next). No real manufacturer names, logos or wordmarks on any picture. Reference photos Joel supplied were used for style only.
 - A model faceplate is one `FpModel` row in the generated `FpModels.kt`; the order of ids passed to `gen_models.py` is the order of Setup's tiles. Glass kinds are `SEG7`, `GFX`, `LCD7`, `DOT`, `SPEC`.
 - Android Auto shows Google's media player; a custom car screen would need the map-surface workaround (Route C) and is not planned. The app's only picture on the car screen is the square now-playing art.

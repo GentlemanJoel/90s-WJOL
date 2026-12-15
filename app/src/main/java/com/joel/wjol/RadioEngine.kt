@@ -866,8 +866,14 @@ class RadioEngine private constructor(private val appContext: Context) {
             adsRemainingInBreak = 0
             source = Source.CD
             RadioEffects.cdMode = true
+            player.stop()
+            player.clearMediaItems()
+            currentSong = null
         } else {
             snapshotCd()
+            player.stop()
+            player.clearMediaItems()
+            currentSong = null
             source = Source.RADIO
             RadioEffects.cdMode = false
             cdLoadedSlot = -1
