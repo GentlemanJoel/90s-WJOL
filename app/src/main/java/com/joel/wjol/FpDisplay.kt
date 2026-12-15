@@ -155,9 +155,12 @@ internal fun DrawScope.seg7Colon(x: Float, y: Float, h: Float, t: Float, lean: F
  */
 internal fun DrawScope.dotRow(
     cols: IntArray, first: Int, vis: Int, wrap: Boolean,
-    x: Float, y: Float, pitch: Float, on: Color, ghost: Color?
+    x: Float, y: Float, pitch: Float, on: Color, ghost: Color?,
+    flat: Boolean = false
 ) {
-    val dot = pitch * 0.80f
+    // flat = LCD ink: square pixels, no glow
+    val dot = pitch * (if (flat) 0.84f else 0.80f)
+    val cap = if (flat) StrokeCap.Square else StrokeCap.Round
     val lit = ArrayList<Offset>(vis * 4)
     val dim: ArrayList<Offset>? = if (ghost != null) ArrayList(vis * 7) else null
     for (c in 0 until vis) {
@@ -175,18 +178,20 @@ internal fun DrawScope.dotRow(
         }
     }
     if (dim != null && ghost != null && dim.isNotEmpty()) {
-        drawPoints(dim, PointMode.Points, ghost, strokeWidth = dot, cap = StrokeCap.Round)
+        drawPoints(dim, PointMode.Points, ghost, strokeWidth = dot, cap = cap)
     }
     if (lit.isNotEmpty()) {
-        drawPoints(lit, PointMode.Points, on.copy(alpha = on.alpha * 0.22f), strokeWidth = dot * 1.75f, cap = StrokeCap.Round)
-        drawPoints(lit, PointMode.Points, on, strokeWidth = dot, cap = StrokeCap.Round)
+        if (!flat) {
+            drawPoints(lit, PointMode.Points, on.copy(alpha = on.alpha * 0.22f), strokeWidth = dot * 1.75f, cap = cap)
+        }
+        drawPoints(lit, PointMode.Points, on, strokeWidth = dot, cap = cap)
     }
 }
 
 /** Short text at a fixed spot, no scrolling, no ghost grid. */
-internal fun DrawScope.dotLabel(text: String, x: Float, y: Float, pitch: Float, color: Color) {
+internal fun DrawScope.dotLabel(text: String, x: Float, y: Float, pitch: Float, color: Color, flat: Boolean = false) {
     val cols = DotFont.columns(text)
-    dotRow(cols, 0, cols.size, false, x, y, pitch, color, null)
+    dotRow(cols, 0, cols.size, false, x, y, pitch, color, null, flat)
 }
 
 // ---- Cassette --------------------------------------------------------------

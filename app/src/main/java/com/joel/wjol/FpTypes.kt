@@ -42,8 +42,11 @@ class FpCassette(
     val packMax: Float
 )
 
-/** What the glass shows: SEG7 (digits + dot-matrix line), and later kinds. */
-class FpDisp(val kind: String, val rect: FpRect)
+/** What the glass shows: SEG7, GFX, LCD7, DOT or SPEC (see FpDisplays.kt). */
+class FpDisp(val kind: String, val rect: FpRect) {
+    /** Kinds that draw the audio spectrum (the audio chain only does that maths while one is on screen). */
+    val hasSpectrum: Boolean get() = kind == "GFX" || kind == "LCD7" || kind == "DOT" || kind == "SPEC"
+}
 
 class FpModel(
     val id: String,

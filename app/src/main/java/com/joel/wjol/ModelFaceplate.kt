@@ -228,7 +228,7 @@ fun ModelFaceplate(
     // ---- Animation clock ----
     val anim = remember { FpAnim() }
     val tick = remember { mutableLongStateOf(0L) }
-    val hasSpectrum = model.disp.kind == "GFX" || model.disp.kind == "SPEC"
+    val hasSpectrum = model.disp.hasSpectrum
     val needsTick = isPoweredOn && isMounted && !setupOpen &&
         (model.cassette != null || hasSpectrum || dispMode == 2 || !hasFolder)
     // The audio chain only does the spectrum sums while a display is showing it.

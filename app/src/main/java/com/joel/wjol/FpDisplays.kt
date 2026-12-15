@@ -19,6 +19,9 @@ import kotlin.math.sqrt
 //
 //   SEG7  red/orange LED digits + dot-matrix line (KORVAN)
 //   GFX   pixel graphic display: big dot digits, a sunset scene with a spectrum (ZENTRIX)
+//   LCD7  positive LCD: dark ink on a lit background, with a small analyzer (AURALINE)
+//   DOT   two-line dot-matrix: big frequency and call letters, tags, a message line (HALOTEK)
+//   SPEC  big spectrum analyzer beside the frequency (KYOTEX, the double-DIN)
 //
 // Every position is written for a reference size and scaled to the glass.
 // ---------------------------------------------------------------------------
@@ -46,6 +49,9 @@ internal fun DrawScope.drawDisplay(d: FpDisp, c: DispCtx) {
     when (d.kind) {
         "SEG7" -> drawSeg7Display(d.rect, c)
         "GFX" -> drawGfxDisplay(d.rect, c)
+        "LCD7" -> drawLcdDisplay(d.rect, c)
+        "DOT" -> drawDotDisplay(d.rect, c)
+        "SPEC" -> drawSpecDisplay(d.rect, c)
         else -> Unit
     }
 }
@@ -72,16 +78,17 @@ private fun sideTextFor(c: DispCtx): String = when {
 
 /** Draws the row-3 text: still when it fits, scrolling when it does not. */
 private fun DrawScope.messageRow(
-    text: String, x: Float, y: Float, pitch: Float, vis: Int, marquee: Float, tint: Color, ghost: Color?
+    text: String, x: Float, y: Float, pitch: Float, vis: Int, marquee: Float, tint: Color, ghost: Color?,
+    flat: Boolean = false
 ) {
     val cols = DotFont.columns(text)
     if (cols.size <= vis) {
-        dotRow(cols, 0, vis, false, x, y, pitch, tint, ghost)
+        dotRow(cols, 0, vis, false, x, y, pitch, tint, ghost, flat)
     } else {
         val tape = IntArray(cols.size + 2 * DotFont.PITCH_COLS)
         System.arraycopy(cols, 0, tape, 0, cols.size)
         val first = marquee.toInt().mod(tape.size)
-        dotRow(tape, first, vis, true, x, y, pitch, tint, ghost)
+        dotRow(tape, first, vis, true, x, y, pitch, tint, ghost, flat)
     }
 }
 
@@ -296,4 +303,197 @@ private fun DrawScope.drawGfxScene(x: Float, y: Float, w: Float, h: Float, c: Di
     }
     drawPoints(sceneLinePts, PointMode.Lines, Color.Black.copy(alpha = 0.30f), strokeWidth = 1.1f)
     drawRoundRect(tint.copy(alpha = 0.35f), Offset(x, y), Size(w, h), CornerRadius(3f), style = Stroke(width = 1.5f))
+}
+
+// ---------------------------------------------------------------------------
+// LCD7: a positive LCD. The picture's lit layer paints the backlight (so ILLUM
+// changes its color); everything here is dark ink on top. Reference 910 x 260.
+// ---------------------------------------------------------------------------
+private val LCD_INK = Color(0xFF0A1822)
+
+internal fun DrawScope.drawLcdDisplay(r: FpRect, c: DispCtx) {
+    val u = r.w / 910f
+    val ink = LCD_INK
+    val ghost = ink.copy(alpha = 0.07f)
+    val dimTag = ink.copy(alpha = 0.11f)
+    translate(r.l, r.t) {
+        scale(u, u, Offset.Zero) {
+            // ---- tags + year ----
+            val tagP = 4.6f
+            var tx = 26f
+            val tags = listOf(
+                "FM" to true,
+                (if (c.mono) "MONO" else "ST") to true,
+                "LOUD" to c.loud,
+                "NR" to c.nr,
+                "EQ" to (c.eq != 0)
+            )
+            for ((label, lit) in tags) {
+                dotLabel(label, tx, 18f, tagP, if (lit) ink.copy(alpha = 0.90f) else dimTag, true)
+                tx += (label.length * DotFont.PITCH_COLS + 3) * tagP
+            }
+            val yearW = c.year.length * DotFont.PITCH_COLS * tagP
+            dotLabel(c.year, 884f - yearW, 18f, tagP, ink.copy(alpha = 0.75f), true)
+
+            // ---- digits ----
+            val cellH = 116f
+            val cellW = cellH * 0.52f
+            val thick = cellH * 0.112f
+            val gap = thick * 1.5f
+            val lean = 0.12f
+            val dx = 30f
+            val dy = 62f
+            if (c.mode == 3) {
+                seg7Text(c.clock.replace(":", ""), 4, dx, dy, cellW, cellH, thick, gap, lean, ink.copy(alpha = 0.90f), ghost, false)
+                seg7Colon(dx + 2 * (cellW + gap) - gap * 0.5f, dy, cellH, thick, lean, ink.copy(alpha = 0.90f), false)
+            } else {
+                seg7Text(c.freq, 4, dx, dy, cellW, cellH, thick, gap, lean, ink.copy(alpha = 0.90f), ghost, false)
+                dotLabel("MHZ", dx + 4 * (cellW + gap) + 2f, dy + cellH - 7f * 4.4f, 4.4f, ink.copy(alpha = 0.75f), true)
+            }
+
+            // ---- call letters / genre ----
+            val side = sideTextFor(c)
+            val sideCols = DotFont.columns(side)
+            val sideP = minOf(8f, 230f / (side.length.coerceAtLeast(1) * DotFont.PITCH_COLS))
+            val sideY = dy + (cellH - 7f * sideP) / 2f
+            dotRow(sideCols, 0, sideCols.size, false, 640f - sideCols.size * sideP + sideP, sideY, sideP, ink.copy(alpha = 0.90f), ghost, true)
+
+            // ---- analyzer ----
+            val barW = 13f
+            val gapX = (226f - 12f * barW) / 11f
+            val segH = 10.5f
+            val pitchY = 14.1f
+            val bottom = 198f
+            for (i in 0 until 12) {
+                val bx = 658f + i * (barW + gapX)
+                val lit = (c.bars[i] * 10f).toInt().coerceIn(0, 10)
+                val pk = (c.peaks[i] * 10f).toInt().coerceIn(0, 9)
+                for (sg in 0 until 10) {
+                    val on = sg < lit || (sg == pk && pk >= lit && pk > 0)
+                    drawRect(
+                        if (on) ink.copy(alpha = 0.88f) else ghost,
+                        Offset(bx, bottom - (sg + 1) * pitchY + 3.6f), Size(barW, segH)
+                    )
+                }
+            }
+
+            // ---- divider + message line ----
+            drawRect(ink.copy(alpha = 0.40f), Offset(26f, 208f), Size(858f, 1.6f))
+            messageRow(c.rowText ?: "", 26f, 214f, 5.6f, 152, c.marquee, ink.copy(alpha = 0.90f), ghost, true)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// DOT: two lines of dot-matrix. Top line: the frequency and the call letters,
+// with the status tags in a block at the right. Bottom line: messages and the
+// scrolling song. Reference 1170 x 200.
+// ---------------------------------------------------------------------------
+internal fun DrawScope.drawDotDisplay(r: FpRect, c: DispCtx) {
+    val u = r.w / 1170f
+    val tint = c.tint
+    val ghost = tint.copy(alpha = 0.06f)
+    val dim = tint.copy(alpha = 0.14f)
+    translate(r.l, r.t) {
+        scale(u, u, Offset.Zero) {
+            val bigP = 12f
+            val big = bigDigitColumns(if (c.mode == 3) c.clock else c.freq)
+            dotRow(big, 0, big.size, false, 30f + (27 - big.size).coerceAtLeast(0) * bigP, 14f, bigP, tint, null)
+            if (c.mode != 3) dotLabel("MHZ", 34f + 27 * bigP, 14f + 7f * bigP - 7f * 5f, 5f, tint.copy(alpha = 0.75f))
+
+            val side = sideTextFor(c)
+            val sideCols = DotFont.columns(side)
+            val sideP = minOf(bigP, 380f / (side.length.coerceAtLeast(1) * DotFont.PITCH_COLS))
+            dotRow(sideCols, 0, sideCols.size, false, 480f, 14f + (7f * bigP - 7f * sideP) / 2f, sideP, tint, ghost)
+
+            // status tags, three rows at the right
+            val tp = 4.6f
+            val x0 = 890f
+            dotLabel("FM1", x0, 14f, tp, tint)
+            val yearW = c.year.length * DotFont.PITCH_COLS * tp
+            dotLabel(c.year, 1146f - yearW, 14f, tp, tint.copy(alpha = 0.75f))
+            dotLabel(if (c.mono) "MONO" else "ST", x0, 52f, tp, tint)
+            dotLabel("LOUD", x0 + 30 * tp, 52f, tp, if (c.loud) tint else dim)
+            dotLabel("NR", x0, 90f, tp, if (c.nr) tint else dim)
+            dotLabel("EQ", x0 + 30 * tp, 90f, tp, if (c.eq != 0) tint else dim)
+
+            messageRow(c.rowText ?: "", 30f, 130f, 8.4f, 131, c.marquee, tint, ghost)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SPEC: the tall unit's glass. Frequency and station on the left, a big
+// 12-band analyzer on the right, a message line underneath. Reference 1290 x 390.
+// ---------------------------------------------------------------------------
+internal fun DrawScope.drawSpecDisplay(r: FpRect, c: DispCtx) {
+    val u = r.w / 1290f
+    val tint = c.tint
+    val ghost = tint.copy(alpha = 0.06f)
+    val dim = tint.copy(alpha = 0.14f)
+    val hot = Color(
+        red = tint.red + (1f - tint.red) * 0.55f,
+        green = tint.green + (1f - tint.green) * 0.55f,
+        blue = tint.blue + (1f - tint.blue) * 0.55f
+    )
+    translate(r.l, r.t) {
+        scale(u, u, Offset.Zero) {
+            // ---- tags + year ----
+            val tagP = 6f
+            var tx = 30f
+            val tags = listOf(
+                "FM1" to true,
+                (if (c.mono) "MONO" else "ST") to true,
+                "LOUD" to c.loud,
+                "NR" to c.nr,
+                "EQ" to (c.eq != 0)
+            )
+            for ((label, lit) in tags) {
+                dotLabel(label, tx, 16f, tagP, if (lit) tint else dim)
+                tx += (label.length * DotFont.PITCH_COLS + 3) * tagP
+            }
+            val yearW = c.year.length * DotFont.PITCH_COLS * tagP
+            dotLabel(c.year, 1262f - yearW, 16f, tagP, tint.copy(alpha = 0.75f))
+
+            // ---- big frequency / clock ----
+            val bigP = 14f
+            val big = bigDigitColumns(if (c.mode == 3) c.clock else c.freq)
+            dotRow(big, 0, big.size, false, 30f + (27 - big.size).coerceAtLeast(0) * bigP, 66f, bigP, tint, null)
+            if (c.mode != 3) dotLabel("MHZ", 36f + 27 * bigP, 66f + 7f * bigP - 7f * 5.5f, 5.5f, tint.copy(alpha = 0.75f))
+
+            // ---- station ----
+            val side = sideTextFor(c)
+            val sideCols = DotFont.columns(side)
+            val sideP = minOf(10f, 480f / (side.length.coerceAtLeast(1) * DotFont.PITCH_COLS))
+            dotRow(sideCols, 0, sideCols.size, false, 30f, 190f, sideP, tint, ghost)
+
+            // ---- analyzer ----
+            val bw = 44f
+            val gx = (700f - 12f * bw) / 11f
+            val segs = 16
+            val segH = 11.5f
+            val pitchY = 15.25f
+            val bottom = 66f + 244f
+            for (i in 0 until 12) {
+                val bx = 560f + i * (bw + gx)
+                val lit = (c.bars[i] * segs).toInt().coerceIn(0, segs)
+                val pk = (c.peaks[i] * segs).toInt().coerceIn(0, segs - 1)
+                for (sg in 0 until segs) {
+                    val on = sg < lit
+                    val peak = !on && sg == pk && pk > 0
+                    val col = when {
+                        peak -> hot
+                        !on -> ghost
+                        sg >= 13 -> hot
+                        else -> tint.copy(alpha = 0.50f + 0.50f * sg / 12f)
+                    }
+                    drawRect(col, Offset(bx, bottom - (sg + 1) * pitchY + 3.75f), Size(bw, segH))
+                }
+            }
+
+            // ---- message line ----
+            drawRect(tint.copy(alpha = 0.30f), Offset(30f, 314f), Size(1232f, 1.6f))
+            messageRow(c.rowText ?: "", 30f, 326f, 8.0f, 153, c.marquee, tint, ghost)
+        }
+    }
 }
