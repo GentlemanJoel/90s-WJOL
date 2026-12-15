@@ -177,7 +177,7 @@ class RadioEngine private constructor(private val appContext: Context) {
                     isPoweredOn = false
                     tuneGeneration++
                     loading = false
-                    if (muted) setMuted(false)
+                    if (muted) setMute(false)
                 }
             }
 
@@ -214,7 +214,7 @@ class RadioEngine private constructor(private val appContext: Context) {
     fun powerOff() {
         cancelScan()
         if (isPoweredOn) Sfx.crackle(appContext)
-        if (muted) setMuted(false)
+        if (muted) setMute(false)
         isPoweredOn = false
         tuneGeneration++
         loading = false
@@ -225,13 +225,13 @@ class RadioEngine private constructor(private val appContext: Context) {
         if (isPoweredOn) powerOff() else powerOn()
     }
 
-    fun setMuted(m: Boolean) {
+    fun setMute(m: Boolean) {
         if (muted == m) return
         muted = m
         applyVolume()
     }
 
-    fun toggleMute() = setMuted(!muted)
+    fun toggleMute() = setMute(!muted)
 
     fun selectStation(index: Int) = tune(index, null)
 
