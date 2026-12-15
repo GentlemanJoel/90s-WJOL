@@ -88,6 +88,14 @@ class RadioEngine private constructor(private val appContext: Context) {
     var isCommercial by mutableStateOf(false)
         private set
 
+    /**
+     * MUTE key on the model faceplates. Silences the player without pausing it,
+     * so the station keeps broadcasting underneath. Like a real unit, it lets go
+     * when the radio is switched off.
+     */
+    var muted by mutableStateOf(false)
+        private set
+
     /** True while the seek button is held and the dial is rolling. */
     var scanActive by mutableStateOf(false)
         private set
@@ -144,6 +152,7 @@ class RadioEngine private constructor(private val appContext: Context) {
     init {
         migrateStationOrder(appContext)
         RadioEffects.loadFromPrefs(appContext)
+        FaceFx.loadFromPrefs(appContext)
         stationIndex = prefs.getInt(KEY_STATION, 0).coerceIn(0, STATIONS.size - 1)
         RadioEffects.currentStation = stationIndex
         year = prefs.getString(KEY_YEAR, null)?.takeIf { it in YEARS } ?: DEFAULT_YEAR
@@ -168,6 +177,7 @@ class RadioEngine private constructor(private val appContext: Context) {
                     isPoweredOn = false
                     tuneGeneration++
                     loading = false
+                    if (muted) setMuted(false)
                 }
             }
 
@@ -204,6 +214,7 @@ class RadioEngine private constructor(private val appContext: Context) {
     fun powerOff() {
         cancelScan()
         if (isPoweredOn) Sfx.crackle(appContext)
+        if (muted) setMuted(false)
         isPoweredOn = false
         tuneGeneration++
         loading = false
@@ -213,6 +224,14 @@ class RadioEngine private constructor(private val appContext: Context) {
     fun togglePower() {
         if (isPoweredOn) powerOff() else powerOn()
     }
+
+    fun setMuted(m: Boolean) {
+        if (muted == m) return
+        muted = m
+        applyVolume()
+    }
+
+    fun toggleMute() = setMuted(!muted)
 
     fun selectStation(index: Int) = tune(index, null)
 
@@ -737,6 +756,7 @@ class RadioEngine private constructor(private val appContext: Context) {
         // ads and songs is made in both places (see RadioEffects).
         RadioEffects.commercialPlaying = isCommercial
         player.volume = when {
+            muted -> 0f
             // Dead air is static and nothing else, so it gets all the level.
             deadAir -> 1.0f
             isCommercial -> RadioEffects.COMMERCIAL_VOLUME

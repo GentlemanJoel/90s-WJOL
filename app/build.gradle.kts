@@ -16,8 +16,8 @@ android {
         applicationId = "com.joel.wjol"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "2.10.0"
+        versionCode = 19
+        versionName = "2.11.0"
     }
 
     signingConfigs {

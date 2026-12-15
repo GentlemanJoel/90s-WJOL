@@ -94,6 +94,8 @@ const val KEY_STATION = "station"
 /** Dash (0 = vinyl, 1 = black surround; see HuLayouts) and whether the preset keys use the Alpine glow. */
 const val KEY_FP_SIZE = "faceplate_size"
 const val KEY_FP_ALPINE = "faceplate_alpine"
+/** Which model faceplate is on the dash; empty = the original 90s WJOL unit (see FpModels). */
+const val KEY_FP_MODEL = "faceplate_model"
 /** Whether the photo faceplate is sitting on its mount, or has been ejected. */
 const val KEY_FACEPLATE_MOUNTED = "faceplate_mounted"
 /** One-time flag: moves an existing install onto the new call-letter default. */

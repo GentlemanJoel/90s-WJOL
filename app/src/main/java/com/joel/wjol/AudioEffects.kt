@@ -410,7 +410,8 @@ class StaticAudioProcessor : BaseAudioProcessor() {
 
             val sample = inputBuffer.short
             val hissing = preview || shortsRemainingInBurst > 0
-            val volume = if (preview) previewVolume else currentBurstVolume
+            // NR key (model faceplates): bursts come through much quieter.
+            val volume = if (preview) previewVolume else currentBurstVolume * FaceFx.nrFactor
             val out: Short = if (hissing && volume > 0.0) {
                 // While previewing the level, hiss runs flat out with no
                 // envelope - the point is to hear the setting, not a burst.
@@ -764,8 +765,9 @@ class CommercialGainProcessor : BaseAudioProcessor() {
 // ---------------------------------------------------------------------------
 // Wires the processors into ExoPlayer's audio pipeline. Order matters: tone
 // sits after static and lo-fi so the bass trim shapes the hiss and the crush
-// too, and the commercial boost sits last so its soft knee is also the
-// chain's safety net.
+// too, then the model faceplates' MONO/LOUD/EQ stage (AudioExtras.kt), and the
+// commercial boost comes after those so its soft knee is also the chain's
+// safety net. The spectrum tap only listens, so it goes last.
 // ---------------------------------------------------------------------------
 class EffectsRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(
@@ -777,7 +779,9 @@ class EffectsRenderersFactory(context: Context) : DefaultRenderersFactory(contex
             StaticAudioProcessor(),
             LoFiAudioProcessor(),
             ToneAudioProcessor(),
-            CommercialGainProcessor()
+            FaceEqProcessor(),
+            CommercialGainProcessor(),
+            SpectrumTapProcessor()
         )
         return DefaultAudioSink.Builder(context)
             .setAudioProcessorChain(chain)

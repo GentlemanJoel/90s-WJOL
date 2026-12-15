@@ -228,6 +228,15 @@ fun WjolRadioApp(
                 .getBoolean(KEY_FP_ALPINE, true)
         )
     }
+    // Which faceplate is on the dash: "" is the original 90s WJOL unit, anything
+    // else is a model from FpModels (v2.11.0). An id that no longer exists falls
+    // back to the original.
+    var fpModel by rememberSaveable {
+        mutableStateOf(
+            appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_FP_MODEL, "") ?: ""
+        )
+    }
 
     // What's playing comes from the shared engine (same source Android Auto uses).
     val stationIndex = engine.stationIndex
@@ -263,6 +272,29 @@ fun WjolRadioApp(
     // The photo themes replace the whole screen - picture plus real controls
     // sitting on the pictured buttons. The drawn themes keep the layout below.
     if (theme.isPhoto) {
+        val onMountedChange: (Boolean) -> Unit = { mounted ->
+            faceplateMounted = mounted
+            appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_FACEPLATE_MOUNTED, mounted).apply()
+        }
+        val fpm = FpModels.byId(fpModel)
+        if (fpm != null) {
+            ModelFaceplate(
+                engine = engine,
+                model = fpm,
+                stationIndex = stationIndex,
+                year = year,
+                currentSong = engine.currentSong,
+                isCommercial = engine.isCommercial,
+                hasFolder = treeUri != null,
+                loading = loading,
+                isPoweredOn = isPoweredOn,
+                isMounted = faceplateMounted,
+                setupOpen = showSetup,
+                onMountedChange = onMountedChange,
+                onOpenSetup = { showSetup = true }
+            )
+        } else {
         HeadUnitFaceplate(
             engine = engine,
             theme = theme,
@@ -276,13 +308,10 @@ fun WjolRadioApp(
             isMounted = faceplateMounted,
             sizeIndex = fpSize,
             alpinePresets = fpAlpine,
-            onMountedChange = { mounted ->
-                faceplateMounted = mounted
-                appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit().putBoolean(KEY_FACEPLATE_MOUNTED, mounted).apply()
-            },
+            onMountedChange = onMountedChange,
             onOpenSetup = { showSetup = true }
         )
+        }
     } else {
     Row(
         modifier = Modifier
@@ -418,6 +447,12 @@ fun WjolRadioApp(
                 fpAlpine = a
                 appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit().putBoolean(KEY_FP_ALPINE, a).apply()
+            },
+            fpModel = if (FpModels.byId(fpModel) != null) fpModel else "",
+            onFpModel = { id ->
+                fpModel = id
+                appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_FP_MODEL, id).apply()
             },
             appVersion = appVersion,
             onDismiss = { showSetup = false },
@@ -638,6 +673,8 @@ fun SetupScreen(
     onFpSize: (Int) -> Unit,
     fpAlpine: Boolean,
     onFpAlpine: (Boolean) -> Unit,
+    fpModel: String,
+    onFpModel: (String) -> Unit,
     appVersion: String,
     onDismiss: () -> Unit,
     bg: Color, panel: Color, text: Color, accent: Color, muted: Color
@@ -848,29 +885,58 @@ fun SetupScreen(
                         accent = accent, text = text, muted = muted
                     )
 
+                    // Which head unit is on the dash. The first tile is the
+                    // original 90s WJOL unit; the rest are the v2.11.0 models.
                     Spacer(Modifier.height(14.dp))
-                    Theme.choices.forEach { t ->
-                        SetupChip(t.label, t == theme) {
+                    Text(
+                        "Faceplate model",
+                        color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FaceplateTile("90s WJOL", "The original unit", R.drawable.headunit_k_on, fpModel.isEmpty()) {
+                        Sfx.click(context)
+                        onFpModel("")
+                    }
+                    FpModels.all.forEach { m ->
+                        FaceplateTile(m.title, m.blurb, m.thumb, fpModel == m.id) {
                             Sfx.click(context)
-                            onThemeSelected(t)
+                            onFpModel(m.id)
                         }
                     }
 
-                    // Faceplate size and preset-key style. Together with the
-                    // glass above they make a numbered faceplate, shown as an
-                    // ID so a combination can be named: F2-S3-PA = glass 2,
-                    // size 3, Alpine presets.
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Faceplate ID  F${Theme.choices.indexOf(theme) + 1}-S${fpSize + 1}-P${if (fpAlpine) "A" else "C"}",
-                        color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    HuLayouts.all.forEachIndexed { i, l ->
-                        SetupChip(l.label, i == fpSize) { Sfx.click(context); onFpSize(i) }
-                    }
-                    listOf(false to "Presets: Classic", true to "Presets: Alpine glow").forEach { (alpine, label) ->
-                        SetupChip(label, fpAlpine == alpine) { Sfx.click(context); onFpAlpine(alpine) }
+                    // The glass styles, dash and preset-key look belong to the
+                    // original unit only; the models carry their own.
+                    if (fpModel.isEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Theme.choices.forEach { t ->
+                            SetupChip(t.label, t == theme) {
+                                Sfx.click(context)
+                                onThemeSelected(t)
+                            }
+                        }
+
+                        // Faceplate size and preset-key style. Together with the
+                        // glass above they make a numbered faceplate, shown as an
+                        // ID so a combination can be named: F2-S3-PA = glass 2,
+                        // size 3, Alpine presets.
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Faceplate ID  F${Theme.choices.indexOf(theme) + 1}-S${fpSize + 1}-P${if (fpAlpine) "A" else "C"}",
+                            color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        HuLayouts.all.forEachIndexed { i, l ->
+                            SetupChip(l.label, i == fpSize) { Sfx.click(context); onFpSize(i) }
+                        }
+                        listOf(false to "Presets: Classic", true to "Presets: Alpine glow").forEach { (alpine, label) ->
+                            SetupChip(label, fpAlpine == alpine) { Sfx.click(context); onFpAlpine(alpine) }
+                        }
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Faceplate ID  ${FpModels.byId(fpModel)?.model ?: ""}",
+                            color = Pal90s.teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
 

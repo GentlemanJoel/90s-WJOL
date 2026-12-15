@@ -1,9 +1,11 @@
 package com.joel.wjol
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -128,6 +132,40 @@ fun SetupChip(label: String, selected: Boolean, onClick: () -> Unit) {
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1
         )
+    }
+}
+
+/** A faceplate in the model picker: its picture, name and one line about it. */
+@Composable
+fun FaceplateTile(title: String, subtitle: String, thumb: Int, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 9.dp)
+            .clip(shape)
+            .background(Pal90s.chip)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) Pal90s.pink else Pal90s.violetDeep,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(6.dp)
+    ) {
+        Image(
+            painter = painterResource(thumb),
+            contentDescription = null,
+            contentScale = ContentScale.FillWidth,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            title,
+            color = if (selected) Pal90s.yellow else Pal90s.white,
+            fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1
+        )
+        Text(subtitle, color = Pal90s.lavender, fontSize = 10.sp, maxLines = 2)
     }
 }
 

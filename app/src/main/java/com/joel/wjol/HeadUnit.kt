@@ -87,18 +87,21 @@ private const val SEEK_HOLD_MS = 350L
  * ends of the band) without waiting for release. A press while it is scanning
  * stops it.
  */
-private fun Modifier.seekButton(
+internal fun Modifier.seekButton(
     engine: RadioEngine,
     context: android.content.Context,
-    direction: Int
+    direction: Int,
+    onPress: (Boolean) -> Unit = {}
 ): Modifier = this.pointerInput(direction) {
     awaitPointerEventScope {
         while (true) {
             val down = awaitFirstDown(requireUnconsumed = false)
+            onPress(true)
             // A press while the dial is already rolling just stops it.
             if (engine.scanActive) {
                 engine.stopScan()
                 waitForUpOrCancellation()
+                onPress(false)
                 continue
             }
             // Hold long enough and the scan starts right away, finger still
@@ -120,6 +123,7 @@ private fun Modifier.seekButton(
                     waitForUpOrCancellation()
                 }
             }
+            onPress(false)
         }
     }
 }
@@ -472,7 +476,7 @@ private fun VinylEdge(modifier: Modifier, topEdge: Boolean) {
     )
 }
 
-private fun headUnitStatus(
+internal fun headUnitStatus(
     hasFolder: Boolean,
     loading: Boolean,
     song: Song?,
