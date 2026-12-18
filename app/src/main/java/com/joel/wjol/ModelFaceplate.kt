@@ -428,7 +428,8 @@ fun ModelFaceplate(
 
         if (seated > 0.01f) {
             Box(
-                pictureBox.graphicsLayer {
+                // unbounded: the picture is wider than the screen (the unit fills the width), so it must not be clamped
+                Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).then(pictureBox).graphicsLayer {
                     translationX = drawnWpx * 0.05f * (1f - seated)
                     alpha = seated
                 }

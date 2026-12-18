@@ -1,9 +1,12 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.15.0** (versionCode 24). 2.14.0, 2.13.1, 2.13.0, 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Set to **2.15.1** (versionCode 25). 2.15.0, 2.14.0, 2.13.1, 2.13.0, 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
+
+### 2.15.1 bug fix
+- Model faceplates: the picture layer was clamped to the screen width (the unit-fit scale makes the picture wider than the screen), so the base art was squeezed and shifted left while the live display, LEDs and touch spots were not. The picture box now uses `wrapContentSize(unbounded = true)`.
 
 ### Gallery, surrounds, receivers and Setup polish (2.15.0)
 - **Gallery**: sections start collapsed, larger fonts, no title. Header = thick drawn caret (`BackCaret` in `SetupTheme.kt`, teal), SELECT, Surround dropdown, and (only when the original unit is active) a **Style** dropdown holding glass 1/2/3, dash and preset-key style (moved out of Setup). Original unit renamed "90s WJOL Original". Thumbnails are 760 px wide (original gets `fpm_original_thumb.webp`) to cut scroll cost on the Traverse screen.
