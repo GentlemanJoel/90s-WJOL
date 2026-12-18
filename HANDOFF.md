@@ -1,11 +1,11 @@
 # 90s WJOL - Handoff
 
 ## Version
-Set to **2.15.1** (versionCode 25). 2.15.0, 2.14.0, 2.13.1, 2.13.0, 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
+Released: **2.15.0**. On `dev`, not yet released: **2.15.1** (versionCode 25), which ships with the next update. 2.14.0, 2.14.0, 2.13.1, 2.13.0, 2.12.0 and 2.11.0 are released on GitHub. RepoMate bumps the number again on push, so what lands may be one tick higher.
 
 ## What changed in this version
 
-### 2.15.1 bug fix
+### 2.15.1 bug fix (on dev, ships with the next update)
 - Model faceplates: the picture layer was clamped to the screen width (the unit-fit scale makes the picture wider than the screen), so the base art was squeezed and shifted left while the live display, LEDs and touch spots were not. The picture box now uses `wrapContentSize(unbounded = true)`.
 
 ### Gallery, surrounds, receivers and Setup polish (2.15.0)
